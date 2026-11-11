@@ -33,7 +33,7 @@ services:
 
   dokploy:
     # Pinned per relaykit release (see app/version.json); bump deliberately with release testing.
-    image: dokploy/dokploy:v0.30.2
+    image: dokploy/dokploy:v0.31.0
     restart: unless-stopped
     ports:
       - "3020:3000"
@@ -55,7 +55,7 @@ services:
   # Traefik - different config per environment
   dokploy-traefik-dev:
     profiles: ["dev"]
-    image: traefik:v3.6.7
+    image: traefik:v3.7.16
     restart: unless-stopped
     volumes:
       - dokploy_data:/etc/dokploy:ro
@@ -71,7 +71,7 @@ services:
 
   dokploy-traefik-prod:
     profiles: ["prod"]
-    image: traefik:v3.6.7
+    image: traefik:v3.7.16
     restart: unless-stopped
     ports:
       - "80:80"

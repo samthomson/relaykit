@@ -1,5 +1,5 @@
 {
-  "version": "0.3.7",
-  "dokployVersion": "0.30.2",
-  "notes": "storage sizes and server stats now update immediately after you delete something, no waiting. deleting a group or environment also frees its services' data from disk."
+  "version": "0.3.8",
+  "dokployVersion": "0.31.0",
+  "notes": "ssecurity updates across relaykit's core — updated underlying node and dokploy deps."
 }

@@ -1,4 +1,4 @@
-FROM node:20-alpine AS builder
+FROM node:22-alpine AS builder
 
 WORKDIR /build
 
@@ -26,7 +26,7 @@ RUN yarn workspace app-blossom-explorer build
 RUN yarn workspace app-nsite-explorer build
 RUN yarn workspace app-grasp-explorer build
 
-FROM node:20-alpine
+FROM node:22-alpine
 
 # Playwright/Chromium are required in prod for setup automation.
 RUN apk add --no-cache \

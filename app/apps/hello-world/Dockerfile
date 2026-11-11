@@ -1,4 +1,4 @@
-FROM node:20-alpine AS builder
+FROM node:22-alpine AS builder
 
 WORKDIR /build
 
@@ -12,7 +12,7 @@ COPY app/shared ./shared
 COPY app/apps/hello-world ./apps/hello-world
 RUN cd apps/hello-world && yarn build
 
-FROM node:20-alpine
+FROM node:22-alpine
 
 WORKDIR /app
 

@@ -1,5 +1,8 @@
 # changelog
 
+## 0.3.8 — 2026-11-11
+security updates across relaykit's core — updated underlying node and dokploy deps.
+
 ## 0.3.7 — 2026-09-28
 storage sizes and server stats now update immediately after you delete something, no waiting. deleting a group or environment also frees its services' data from disk.
 

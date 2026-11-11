@@ -1,4 +1,4 @@
-FROM node:20-alpine AS builder
+FROM node:22-alpine AS builder
 
 WORKDIR /build
 
@@ -13,7 +13,7 @@ COPY app/apps/notif-hub ./apps/notif-hub
 # The deployed service owns its domain, so the SPA is served from the root path.
 RUN cd apps/notif-hub && NH_BASE=/ yarn build
 
-FROM node:20-alpine
+FROM node:22-alpine
 
 WORKDIR /app
 

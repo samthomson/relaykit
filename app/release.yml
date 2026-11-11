@@ -20,7 +20,7 @@ services:
     environment:
       - DATABASE_URL=postgresql://dokploy:dokploy_secret@dokploy-postgres:5432/dokploy
       - REDIS_URL=redis://dokploy-redis:6379
-    image: dokploy/dokploy:v0.30.2
+    image: dokploy/dokploy:v0.31.0
     networks:
       default: null
       relaykit-network: null
@@ -90,7 +90,7 @@ services:
       dokploy:
         condition: service_started
         required: true
-    image: traefik:v3.6.7
+    image: traefik:v3.7.16
     networks:
       default: null
       dokploy-network: null
