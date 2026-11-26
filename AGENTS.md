@@ -7,6 +7,7 @@
 - Keep responses very short by default: 1-4 sentences.
 - Use as few sentences as possible unless explicitly asked to go into detail. Terse fragments > full sentences.
 - Do not restate the question.
+- When answering multiple questions in one message, start each answer with a short one-sentence summary of the question it answers.
 - Prefer direct yes/no + one-line reason when possible.
 - For implementation updates, use at most 3 bullets.
 - If you violate this, correct immediately in the next message with a shorter answer.
