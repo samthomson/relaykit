@@ -4,8 +4,8 @@
 - **NEVER run `git commit` or `git push`.** Not even when asked to "get this into prod" or when a commit seems like the obvious next step. Stage changes at most; the user always commits and pushes themselves.
 
 # TOP PRIORITY: RESPONSE LENGTH (NON-NEGOTIABLE)
+- Answer in ONE sentence unless absolutely unavoidable; the ideal answer to "how do I run X" is the single command.
 - Keep responses very short by default: 1-4 sentences.
-- Use as few sentences as possible unless explicitly asked to go into detail. Terse fragments > full sentences.
 - Do not restate the question.
 - When answering multiple questions in one message, start each answer with a short one-sentence summary of the question it answers.
 - Prefer direct yes/no + one-line reason when possible.
@@ -23,6 +23,7 @@
 - Do not run lint/typecheck after every small edit. Run validation only when requested, before commit, or when needed to verify a risky/substantial change.
 - Edit existing code over adding files. One shared reverse proxy for the stack, not per-container.
 - Style: define functions as const arrow, e.g. `const fn = async (x: T) => { ... }` not `async function fn(x: T) { ... }`.
+- **All UI styling must adhere to the styleguide**: `app/shared/ui/src/theme.ts` (radius, colors, component defaults). Extend the theme rather than styling ad hoc; never duplicate style rules elsewhere. Controls sharing a row must have **identical sizing** (same `size` prop / height), and control sizing is standardized app-wide — never mix sizes on one line.
 - Use maintainable UI styling: use Mantine variants/theme overrides/component props first, and avoid repeated inline style objects unless truly one-off.
 - **Loading states always use the RubixLoader** (`@samthomson/rubix-loader`, see App.tsx header) — never generic `Loader`/spinners.
 - **One correct way, no legacy fallbacks.** The system is pre-launch with a single user; breaking changes are fine. Never add if/else chains or fallback paths supporting old data/versions — fix to the single correct mechanism (migrate/delete stale data instead).
