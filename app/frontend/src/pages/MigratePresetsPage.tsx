@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Badge, Group, Paper, Stack, Text } from '@mantine/core';
+import { Badge, Group, Paper, Stack, Tabs, Text } from '@mantine/core';
+import { IconCheck } from '@tabler/icons-react';
 import { RubixLoader, RubixLoaderColor } from '@samthomson/rubix-loader';
 import { toast } from 'sonner';
 import { trpc } from '../trpc';
@@ -30,6 +31,7 @@ const FieldRow = ({ label, value }: { label: string; value: string | null }) => 
     {value && <CopyControl text={value} onCopy={copy} />}
   </Group>
 );
+
 /** The copyable worksheet rows for one bundled preset. */
 const PresetFields = ({ preset }: { preset: BundledPresetMigration }) => (
   <>
@@ -75,6 +77,8 @@ const PresetFields = ({ preset }: { preset: BundledPresetMigration }) => (
   </>
 )
 
+/** TEMP bootstrap worksheet: left tab per bundled preset (green = already published to nostr),
+ * right side the copyable fields to paste into create. */
 export const MigratePresetsPage = () => {
   const [presets, setPresets] = useState<BundledPresetMigration[] | null>(null);
   const [catalog, setCatalog] = useState<CatalogEntry[]>([]);
@@ -110,36 +114,74 @@ export const MigratePresetsPage = () => {
   const migratedCount = presets.filter((p) => isMigrated(p, catalog)).length;
 
   return (
-    <Stack gap="md" maw={960}>
-      <Text size="sm" c="dimmed">
-        temp worksheet: for each bundled preset below, copy its fields into the create page and publish —
-        then delete the bundled copy from the picker by removing its dir from app/presets/.
-      </Text>
-      <Badge variant="light" color={migratedCount === presets.length ? 'green' : 'relaykit'} size="sm" w="fit-content">
-        {migratedCount} / {presets.length} migrated
-      </Badge>
-      {presets.map((preset) => {
-        const migrated = isMigrated(preset, catalog);
-        return (
-          <Paper key={preset.id} withBorder p="md" style={migrated ? { opacity: 0.55 } : undefined}>
-            <Stack gap="xs">
-              <Group justify="space-between" wrap="wrap">
-                <Group gap="xs">
-                  <Text fw={600} size="sm" style={migrated ? { textDecoration: 'line-through' } : undefined}>
-                    {preset.emoji ? `${preset.emoji} ` : ''}{preset.name}
+    <Stack gap="md">
+      <Group gap="sm" wrap="wrap">
+        <Badge variant="light" color={migratedCount === presets.length ? 'green' : 'relaykit'} size="sm">
+          {migratedCount} / {presets.length} migrated
+        </Badge>
+        <Text size="sm" c="dimmed">
+          temp worksheet: copy a preset's fields into the create page, publish — green means it's on nostr already.
+          once all are green, delete the bundled dirs from app/presets/.
+        </Text>
+      </Group>
+      <Tabs defaultValue={presets[0]?.id} orientation="vertical" placement="left" style={{ alignItems: 'flex-start' }}>
+        <Tabs.List style={{ borderRight: '1px solid var(--mantine-color-dark-4)', minWidth: 170 }}>
+          <Stack gap={2} w="100%">
+            {presets.map((preset) => {
+              const migrated = isMigrated(preset, catalog);
+              return (
+                <Tabs.Tab
+                  key={preset.id}
+                  value={preset.id}
+                  color={migrated ? 'green' : 'relaykit'}
+                  style={{ justifyContent: 'flex-start', width: '100%' }}
+                  leftSection={
+                    migrated ? (
+                      <Paper bg="green" p={1} style={{ display: 'inline-flex' }}>
+                        <IconCheck size={10} color="white" strokeWidth={3.5} />
+                      </Paper>
+                    ) : (
+                      <Paper bg="var(--mantine-color-gray-6)" p={1} style={{ display: 'inline-flex', minWidth: 12, minHeight: 12 }} />
+                    )
+                  }
+                >
+                  <Text
+                    size="sm"
+                    c={migrated ? 'green' : undefined}
+                    fw={migrated ? 700 : 500}
+                    style={migrated ? { textDecoration: 'line-through' } : undefined}
+                    ta="left"
+                  >
+                    {preset.name}
                   </Text>
-                  <Text size="xs" c="dimmed">{preset.id}</Text>
-                </Group>
-                <Group gap="xs" wrap="nowrap">
-                  {migrated && <Badge variant="light" color="green" size="sm">migrated</Badge>}
-                  <Badge variant="light" color="relaykit" size="sm">v{preset.version}</Badge>
-                </Group>
-              </Group>
-              <PresetFields preset={preset} />
-            </Stack>
-          </Paper>
-        );
-      })}
+                </Tabs.Tab>
+              );
+            })}
+          </Stack>
+        </Tabs.List>
+        {presets.map((preset) => {
+          const migrated = isMigrated(preset, catalog);
+          return (
+            <Tabs.Panel key={preset.id} value={preset.id} w="100%" style={{ minWidth: 0, flex: 1 }}>
+              <Paper withBorder p="md" style={migrated ? { borderColor: 'var(--mantine-color-green-6)', background: 'rgba(37, 170, 96, 0.06)' } : undefined}>
+                <Stack gap="xs">
+                  <Group justify="space-between" wrap="wrap">
+                    <Group gap="xs">
+                      <Text fw={600} size="sm">{preset.emoji ? `${preset.emoji} ` : ''}{preset.name}</Text>
+                      <Text size="xs" c="dimmed">{preset.id}</Text>
+                    </Group>
+                    <Group gap="xs" wrap="nowrap">
+                      {migrated && <Badge variant="filled" color="green" size="sm">migrated ✓</Badge>}
+                      <Badge variant="light" color="relaykit" size="sm">v{preset.version}</Badge>
+                    </Group>
+                  </Group>
+                  <PresetFields preset={preset} />
+                </Stack>
+              </Paper>
+            </Tabs.Panel>
+          );
+        })}
+      </Tabs>
     </Stack>
   );
 };
