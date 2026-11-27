@@ -7,7 +7,7 @@
 - Answer in ONE sentence unless absolutely unavoidable; the ideal answer to "how do I run X" is the single command.
 - Keep responses very short by default: 1-4 sentences.
 - Do not restate the question.
-- When answering multiple questions in one message, start each answer with a short one-sentence summary of the question it answers.
+- When answering multiple questions in one message, start each answer with a short one-sentence summary of the question it answers. This is NOT optional at any reply length or question count — it outranks the brevity rules, and long/many-question replies are exactly where it must not be dropped.
 - Prefer direct yes/no + one-line reason when possible.
 - For implementation updates, use at most 3 bullets.
 - If you violate this, correct immediately in the next message with a shorter answer.
