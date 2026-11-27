@@ -1,5 +1,8 @@
 # changelog
 
+## unreleased
+services can now come from anyone: install presets from the nostr catalog, see update badges with a full diff before applying, and author your own — test-run them on your instance, then publish. settings page holds your key's catalog relays.
+
 ## 0.3.8 — 2026-11-11
 security updates across relaykit's core — updated underlying node and dokploy deps.
 

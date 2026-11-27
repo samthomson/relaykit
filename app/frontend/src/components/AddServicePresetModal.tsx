@@ -2,6 +2,13 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { Anchor, Badge, Box, Group, Modal, Paper, Stack, Text, useComputedColorScheme, useMantineTheme } from '@mantine/core';
 import { SERVICE_TYPE } from '../../../shared/serviceType';
 
+type PresetSource = {
+  pubkey: string;
+  appId: string;
+  eventId: string;
+  version: string;
+};
+
 type Preset = {
   id: string;
   name: string;
@@ -9,6 +16,10 @@ type Preset = {
   type?: string;
   icon?: string;
   repo?: string;
+  /** present when the preset comes from the nostr catalog (NIP-82) */
+  source?: PresetSource;
+  publisherNpub?: string;
+  version?: string;
 };
 
 type PresetGroup = {
@@ -65,12 +76,14 @@ export const AddServicePresetModal = ({
   onClose,
   onSelectPreset,
   renderIcon,
+  catalogError,
 }: {
   opened: boolean;
   presets: Preset[];
   onClose: () => void;
   onSelectPreset: (preset: Preset) => void;
   renderIcon: (icon: string | undefined, size: number) => ReactNode;
+  catalogError?: string | null;
 }) => {
   const theme = useMantineTheme();
   const colorScheme = useComputedColorScheme('light');
@@ -141,6 +154,11 @@ export const AddServicePresetModal = ({
                     >
                       create
                     </Badge>
+                    {preset.publisherNpub && (
+                      <Badge variant="outline" color="relaykit" size="xs" style={{ flexShrink: 0 }}>
+                        {preset.publisherNpub.slice(0, 10)}… · v{preset.version}
+                      </Badge>
+                    )}
                     {preset.repo && (
                       <Anchor
                         href={preset.repo}
@@ -159,6 +177,9 @@ export const AddServicePresetModal = ({
             })}
           </Stack>
         ))}
+        {catalogError && (
+          <Text size="xs" c="red">nostr catalog unavailable: {catalogError}</Text>
+        )}
       </Stack>
     </Modal>
   );

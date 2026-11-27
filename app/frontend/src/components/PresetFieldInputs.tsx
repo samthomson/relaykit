@@ -98,6 +98,8 @@ export const RelaysField = (props: {
   description?: string;
   value: string;
   onChange: (csv: string) => void;
+  /** extra typeahead suggestions beyond the running services (e.g. the owner's nip-65 relays) */
+  extraKnownUrls?: string[];
 }) => <EndpointListField {...props} scheme="relay" />;
 
 /** Blossom / https URL list editor (pills + typeahead) storing its value as a comma-separated string. */
@@ -106,6 +108,7 @@ export const BlossomServersField = (props: {
   description?: string;
   value: string;
   onChange: (csv: string) => void;
+  extraKnownUrls?: string[];
 }) => <EndpointListField {...props} scheme="https" />;
 
 const ENDPOINT_FIELD = {
@@ -129,23 +132,26 @@ const EndpointListField = ({
   value,
   onChange,
   scheme,
+  extraKnownUrls = [],
 }: {
   label: string;
   description?: string;
   value: string;
   onChange: (csv: string) => void;
   scheme: keyof typeof ENDPOINT_FIELD;
+  extraKnownUrls?: string[];
 }) => {
   const cfg = ENDPOINT_FIELD[scheme];
   const { services } = useRefreshServices();
   const knownUrls = useMemo(
     () =>
-      ENDPOINT_FIELD[scheme].dedupe(
-        (Array.isArray(services) ? services : [])
+      ENDPOINT_FIELD[scheme].dedupe([
+        ...(Array.isArray(services) ? services : [])
           .filter((service: any) => ENDPOINT_FIELD[scheme].matchService(service?.type) && service?.domains?.[0]?.host)
           .map((service: any) => ENDPOINT_FIELD[scheme].toServiceUrl(service.domains[0].host)),
-      ),
-    [services, scheme],
+        ...extraKnownUrls,
+      ]),
+    [services, scheme, extraKnownUrls],
   );
   const urls = useMemo(
     () => ENDPOINT_FIELD[scheme].dedupe(value.split(',').map((r) => r.trim()).filter(Boolean)),
