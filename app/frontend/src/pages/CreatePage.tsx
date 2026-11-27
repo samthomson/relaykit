@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Badge, Button, Chip, Group, Modal, Paper, Stack, Text, Textarea, TextInput } from '@mantine/core';
+import { Badge, Button, Chip, Group, Modal, Paper, Select, Stack, Switch, Text, Textarea, TextInput } from '@mantine/core';
 import { IconExternalLink } from '@tabler/icons-react';
 import { useDisclosure } from '@mantine/hooks';
 import { SimplePool } from 'nostr-tools/pool';
 import { toast } from 'sonner';
+import { buildAppTemplate, buildReleaseTemplate, isValidPresetVersion, type CatalogEntry, type ExtraFile, type PrefillPreset, type PresetField, type PresetReleasePayload } from '../../../shared/preset-events';
+import { SERVICE_TYPE, type ServiceType } from '../../../shared/serviceType';
 import { trpc } from '../trpc';
 import { FormSection } from '../components/FormSection';
 import { IconUploaderModal } from '../components/IconUploaderModal';
 import { checkNostrExtension, signNostrEvent } from '../lib/nostr';
-import { buildAppTemplate, buildReleaseTemplate, isValidPresetVersion, type PresetReleasePayload } from '../../../shared/preset-events';
 
 const COMPOSE_SCAFFOLD = `# Routing is configured via Dokploy's Domains API, not Traefik labels here.
 # Use {{DEPLOY_SUFFIX}} in volume names so each deployment gets its own volume.
@@ -30,10 +31,7 @@ networks:
   dokploy-network:
     external: true
 `;
-
-const TYPE_OPTIONS = ['relay', 'blossom', 'npanel', 'tools', 'other'] as const
-type TypeOption = (typeof TYPE_OPTIONS)[number]
-
+const TYPE_OPTIONS = Object.values(SERVICE_TYPE)
 const slugify = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
 
 /** Routing target auto-detected from the compose text: first service key + its first exposed port. */
@@ -57,9 +55,11 @@ export const CreatePage = () => {
   const [description, setDescription] = useState('');
   const [repository, setRepository] = useState('');
   const [compose, setCompose] = useState(COMPOSE_SCAFFOLD);
+  const [extraFiles, setExtraFiles] = useState<ExtraFile[]>([]);
+  const [configFields, setConfigFields] = useState<PresetField[]>([]);
   const [version, setVersion] = useState('1.0.0');
   const [notes, setNotes] = useState('initial release');
-  const [catalogPresets, setCatalogPresets] = useState<{ id: string; label: string; summary?: string; type?: string; repo?: string; icon?: string; readme?: string; version: string; eventId: string }[]>([]);
+  const [catalogPresets, setCatalogPresets] = useState<PrefillPreset[]>([]);
   const [fixedAppId, setFixedAppId] = useState<string | null>(null);
   const [deploying, setDeploying] = useState(false);
   const [publishing, setPublishing] = useState(false);
@@ -76,7 +76,7 @@ export const CreatePage = () => {
         ]);
         setCatalogRelays([...new Set([...settings.defaultRelays, ...settings.localRelays])]);
         setCatalogPresets(
-          (catalog?.presets ?? []).map((p: { id: string; label: string; description?: string; type?: string; repo?: string; icon?: string; readme?: string; source: { version: string; eventId: string } }) => ({
+          (catalog?.presets ?? []).map((p: CatalogEntry) => ({
             id: p.id,
             label: p.label,
             summary: p.description,
@@ -117,8 +117,13 @@ const prefillFrom = async (eventId: string) => {
     }
     setVersion(bumpPatch(release.version));
     setNotes('');
-    setDescription(catalogPreset.readme ?? '');
+    setConfigFields(release.payload.config ?? []);
     setCompose(release.payload.files['docker-compose.yml'] ?? COMPOSE_SCAFFOLD);
+    setExtraFiles(
+      Object.entries(release.payload.files)
+        .filter(([file]) => file !== 'docker-compose.yml')
+        .map(([name, content]) => ({ name, content })),
+    );
     toast.success(`loaded ${catalogPreset.id} v${release.version} — publishing creates v${bumpPatch(release.version)}`);
   } catch (e: unknown) {
     toast.error(`prefill failed: ${e instanceof Error ? e.message : String(e)}`);
@@ -158,8 +163,8 @@ const prefillFrom = async (eventId: string) => {
     try {
       const payload: PresetReleasePayload = {
         notes,
-        files: { 'docker-compose.yml': compose },
-        config: [],
+        files: { 'docker-compose.yml': compose, ...Object.fromEntries(extraFiles.filter((f) => f.name.trim()).map((f) => [f.name.trim(), f.content])) },
+        config: configFields,
         internalPort: Number(derivedRouting.port),
         ...(derivedRouting.serviceName ? { serviceName: derivedRouting.serviceName } : {}),
       };
@@ -254,7 +259,7 @@ const prefillFrom = async (eventId: string) => {
             <Text size="sm" fw={500}>type</Text>
             <Text size="xs" c="dimmed" mb={6}>groups the service in catalogs — pick one or type your own</Text>
             <Group gap="sm" wrap="wrap">
-              <Chip.Group multiple={false} value={TYPE_OPTIONS.includes(type as TypeOption) ? type : ''} onChange={(v) => { if (v) setType(v); }}>
+              <Chip.Group multiple={false} value={TYPE_OPTIONS.includes(type as ServiceType) ? type : ''} onChange={(v) => { if (v) setType(v); }}>
                 {TYPE_OPTIONS.map((t) => (
                   <Chip key={t} value={t} size="sm" color="relaykit">{t}</Chip>
                 ))}
@@ -263,22 +268,11 @@ const prefillFrom = async (eventId: string) => {
                 placeholder="custom…"
                 size="xs"
                 styles={{ input: { height: 30 } }}
-                value={TYPE_OPTIONS.includes(type as TypeOption) ? '' : type}
+                value={TYPE_OPTIONS.includes(type as ServiceType) ? '' : type}
                 onChange={(e) => setType(e.currentTarget.value)}
                 style={{ width: 180 }}
               />
             </Group>
-          </div>
-          <div>
-            <Text size="sm" fw={500}>icon</Text>
-            <Text size="xs" c="dimmed" mb={6}>an image is preferred — upload one or paste a url; an emoji glyph is the fallback</Text>
-            <Stack gap="xs">
-              <Group wrap="nowrap" gap="xs">
-                <Button variant="outline" color="relaykit" size="xs" style={{ height: 30 }} rightSection={<IconExternalLink size={12} />} onClick={openUpload}>upload image</Button>
-                <TextInput size="xs" styles={{ input: { height: 30 } }} placeholder="…or paste an https url" value={iconUrl} onChange={(e) => setIconUrl(e.currentTarget.value)} style={{ flex: 1 }} />
-              </Group>
-              <TextInput label="emoji fallback" placeholder="⚡" value={emoji} onChange={(e) => setEmoji(e.currentTarget.value)} w={120} />
-            </Stack>
           </div>
           <TextInput
             label="summary"
@@ -304,6 +298,89 @@ const prefillFrom = async (eventId: string) => {
           />
         </Stack>
       </FormSection>
+      <FormSection title="config" description="the fields installers fill in when deploying (domains, keys, relays) — values are injected as env vars into the compose.">
+        <Stack gap="sm">
+          {configFields.length === 0 && (
+            <Text size="xs" c="dimmed">no config fields — installers deploy with whatever the compose embeds.</Text>
+          )}
+          {configFields.map((field, index) => (
+            <Paper key={index} withBorder p="sm">
+              <Stack gap="xs">
+                <Group grow gap="sm" wrap="wrap">
+                  <TextInput
+                    label="env id"
+                    placeholder="RELAY_HOST"
+                    size="xs"
+                    value={field.id}
+                    onChange={(e) => setConfigFields(configFields.map((f, i) => (i === index ? { ...f, id: e.currentTarget.value.toUpperCase() } : f)))}
+                  />
+                  <TextInput
+                    label="label"
+                    placeholder="relay domain"
+                    size="xs"
+                    value={field.name}
+                    onChange={(e) => setConfigFields(configFields.map((f, i) => (i === index ? { ...f, name: e.currentTarget.value } : f)))}
+                  />
+                  <Select
+                    label="type"
+                    size="xs"
+                    data={['string', 'domain', 'boolean', 'npub', 'relays']}
+                    value={field.type ?? 'string'}
+                    onChange={(v) => setConfigFields(configFields.map((f, i) => (i === index ? { ...f, type: (v ?? 'string') as PresetField['type'] } : f)))}
+                  />
+                  <Switch
+                    label="required"
+                    size="xs"
+                    checked={!!field.required}
+                    onChange={(e) => setConfigFields(configFields.map((f, i) => (i === index ? { ...f, required: e.currentTarget.checked } : f)))}
+                  />
+                  <Button variant="subtle" color="red" size="xs" onClick={() => setConfigFields(configFields.filter((_, i) => i !== index))}>remove</Button>
+                </Group>
+                <Group grow gap="sm" wrap="wrap">
+                  <TextInput
+                    label="description"
+                    placeholder="shown under the field"
+                    size="xs"
+                    value={field.description ?? ''}
+                    onChange={(e) => setConfigFields(configFields.map((f, i) => (i === index ? { ...f, description: e.currentTarget.value } : f)))}
+                  />
+                  <TextInput
+                    label="default"
+                    placeholder="prefilled value"
+                    size="xs"
+                    value={field.default ?? ''}
+                    onChange={(e) => setConfigFields(configFields.map((f, i) => (i === index ? { ...f, default: e.currentTarget.value } : f)))}
+                  />
+                </Group>
+              </Stack>
+            </Paper>
+          ))}
+          <Group>
+            <Button variant="outline" color="relaykit" size="xs" onClick={() => setConfigFields([...configFields, { id: '', name: '', type: 'string' }])}>add field</Button>
+            <Button
+              variant="light"
+              color="relaykit"
+              size="xs"
+              onClick={() => void (async () => {
+                try {
+                  const parsed = JSON.parse(await navigator.clipboard.readText()) as unknown
+                  if (!Array.isArray(parsed)) throw new Error('clipboard is not a field array')
+                  const fields = parsed.filter(
+                    (f): f is PresetField => !!f && typeof f === 'object' && typeof (f as PresetField).id === 'string' && typeof (f as PresetField).name === 'string',
+                  )
+                  if (fields.length === 0) throw new Error('no valid fields in clipboard')
+                  setConfigFields([...configFields, ...fields])
+                  toast.success(`pasted ${fields.length} field${fields.length === 1 ? '' : 's'}`)
+                } catch (e) {
+                  toast.error(`paste failed: ${e instanceof Error ? e.message : String(e)}`)
+                }
+              })()}
+            >
+              paste json
+            </Button>
+          </Group>
+        </Stack>
+      </FormSection>
 
       <FormSection title="compose" description="the docker-compose.yml preset users will run — deploy it here first to test.">
         <Stack gap="sm">
@@ -320,6 +397,38 @@ const prefillFrom = async (eventId: string) => {
           {!routingOk && (
             <Text size="xs" c="red">couldn't find a service with an exposed port in your compose — add an expose: entry.</Text>
           )}
+          <div>
+            <Text size="sm" fw={500} mb={6}>extra files</Text>
+            <Stack gap="sm">
+              {extraFiles.map((file, index) => (
+                <Paper key={index} withBorder p="sm">
+                  <Stack gap="xs">
+                    <Group justify="space-between" wrap="nowrap" gap="sm">
+                      <TextInput
+                        placeholder="config/strfry.conf"
+                        value={file.name}
+                        onChange={(e) => setExtraFiles(extraFiles.map((f, i) => (i === index ? { ...f, name: e.currentTarget.value } : f)))}
+                        style={{ flex: 1 }}
+                        size="xs"
+                      />
+                      <Button variant="subtle" color="red" size="xs" onClick={() => setExtraFiles(extraFiles.filter((_, i) => i !== index))}>remove</Button>
+                    </Group>
+                    <Textarea
+                      autosize
+                      minRows={4}
+                      ff="monospace"
+                      styles={{ input: { fontSize: 12, lineHeight: 1.5 } }}
+                      value={file.content}
+                      onChange={(e) => setExtraFiles(extraFiles.map((f, i) => (i === index ? { ...f, content: e.currentTarget.value } : f)))}
+                    />
+                  </Stack>
+                </Paper>
+              ))}
+              <Group>
+                <Button variant="outline" color="relaykit" size="xs" onClick={() => setExtraFiles([...extraFiles, { name: '', content: '' }])}>add file</Button>
+              </Group>
+            </Stack>
+          </div>
         </Stack>
       </FormSection>
 

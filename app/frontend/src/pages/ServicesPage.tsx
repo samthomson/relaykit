@@ -15,7 +15,7 @@ import type { ServiceInsightsResponse } from '../../../shared/insights';
 import { EmbeddedAppModal } from '../embedded/EmbeddedAppModal';
 import { AddServicePresetModal } from '../components/AddServicePresetModal';
 import { PresetUpdateModal } from '../components/PresetUpdateModal';
-import { type PresetUpdatesByComposeId } from '../../../shared/preset-events';
+import { type CatalogEntry, type PresetUpdatesByComposeId } from '../../../shared/preset-events';
 import { NsiteDeployFields, buildNsiteDeployDefaults, prepareNsiteConfigForSave } from '../components/NsiteDeployFields';
 import { DomainField, NpubField, RelaysField } from '../components/PresetFieldInputs';
 import { NpanelSiteIdentity } from '../components/NpanelSiteIdentity';
@@ -304,6 +304,9 @@ const MoveServiceModal = ({
   );
 };
 
+/** Catalog entry as consumed by the picker + deploy modal (bundled presets already use `name`). */
+const toPickerPreset = (p: CatalogEntry) => ({ ...p, name: p.label, version: p.source.version });
+
 const AddServiceButton = ({
   preselectedEnvironmentId,
   compact = false,
@@ -338,7 +341,7 @@ const AddServiceButton = ({
           }),
         ]);
         // transition: bundled + nostr both shown, even on id collisions — the nostr entry is the migrated one
-        const nostrPresets = (catalogResult?.presets ?? []).map((p: any) => ({ ...p, name: p.label, version: p.source?.version }));
+        const nostrPresets = (catalogResult?.presets ?? []).map(toPickerPreset);
         setPresets([...presetsResult.presets, ...nostrPresets]);
         setInstanceHost(presetsResult.instanceHost);
         setEnvironments(
@@ -396,13 +399,25 @@ const AddServiceButton = ({
     }
   };
 
+  const openPicker = () => {
+    setPickerOpen(true);
+    // force a fresh catalog fetch so freshly published presets appear immediately
+    trpc.presetCatalog.query({ refresh: true })
+      .then((catalog) => {
+        setPresets((prev) => [...prev.filter((p) => !p.source), ...catalog.presets.map(toPickerPreset)]);
+        setCatalogError(null);
+      })
+      .catch((e: unknown) => setCatalogError(e instanceof Error ? e.message : String(e)));
+  };
+
+
   return (
     <>
       <Button
         variant="outline"
         color="relaykit"
         size={compact ? 'xs' : 'sm'}
-        onClick={() => setPickerOpen(true)}
+        onClick={openPicker}
       >
         add service +
       </Button>

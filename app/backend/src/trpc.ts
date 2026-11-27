@@ -45,7 +45,7 @@ import { applyNsiteHostnameToEnv, finalizeNsiteRouterEnv, normalizeNpanelNip05Us
 import { createServerInsightsCollector, trimInsightPointsToWindow, type ServiceInsightsResponse } from '../../shared/insights'
 import { checkForUpdate, getNostrCatalog, getReleaseEventById, getReleasesFor, resolveCatalogPreset, type PresetUpdate } from './presetNostr'
 import { fetchNip65Relays } from './nostr'
-import { PRESET_ENV_KEYS, comparePresetVersions, parseReleaseEvent, resolvePreset, type BundledPresetMigration, type PresetUpdateDiff, type ResolvedPreset } from '../../shared/preset-events'
+import { PRESET_ENV_KEYS, comparePresetVersions, parsePresetFields, parsePresetMetadata, parseReleaseEvent, resolvePreset, type BundledPresetMigration, type PresetField, type PresetMetadata, type PresetUpdateDiff, type ResolvedPreset } from '../../shared/preset-events'
 
 const t = initTRPC.context<{ auth: AuthContext | null; noBootstrapKey?: boolean; host?: string }>().create()
 const serverInsightsCollector = createServerInsightsCollector(SERVER_INSIGHTS)
@@ -89,34 +89,6 @@ const parseCsvList = (value: string | undefined): string[] =>
     .map((v) => v.trim())
     .filter(Boolean)
 
-type PresetFieldType = 'string' | 'boolean' | 'domain' | 'npub' | 'relays'
-type PresetField = {
-  id: string
-  name: string
-  type?: PresetFieldType
-  required?: boolean
-  default?: string
-  description?: string
-  placeholder?: string
-  /** for 'domain' fields: suggested subdomain prefix, prefills <subdomain>.<relaykit host> */
-  subdomain?: string
-  /** keep the deploy modal minimal: hide this field there, but keep it in the post-deploy config editor */
-  hideOnDeploy?: boolean
-}
-type PresetMetadata = {
-  id: string
-  label: string
-  description?: string
-  type?: string
-  serviceName?: string
-  internalPort: number
-  domainConfigKey?: string
-  /** additional public domains for sidecar containers (e.g. pulse's bundled ntfy server) */
-  extraDomains?: { configKey: string; serviceName: string; internalPort: number }[]
-  requiredConfig: PresetField[]
-  repo?: string
-  icon?: string
-}
 
 const stringifyEnvVars = (envVars: Record<string, string>): string =>
   Object.entries(envVars)
@@ -178,18 +150,11 @@ const isValidPublicHost = (value: string): boolean =>
 
 const readBundledPresetMetadata = async (presetId: string): Promise<PresetMetadata | null> => {
   try {
-    return JSON.parse(await fs.readFile(path.join(PRESETS_DIR, presetId, 'metadata.json'), 'utf-8')) as PresetMetadata
+    return parsePresetMetadata(JSON.parse(await fs.readFile(path.join(PRESETS_DIR, presetId, 'metadata.json'), 'utf-8')))
   } catch {
     return null
   }
 }
-
-/**
- * Resolve a preset by id, in priority order for deployed services:
- * custom env metadata (self-describing) → the pinned nostr release (the exact artifact
- * that was deployed — wins over a bundled dir of the same id during the transition) →
- * bundled preset dir → catalog latest. Throws when nothing resolves.
- */
 const getPresetMetadata = async (
   presetId: string,
   envVars?: Record<string, string>,
@@ -197,10 +162,8 @@ const getPresetMetadata = async (
   const customRaw = envVars?.[PRESET_ENV_KEYS.customMeta]
   if (customRaw) {
     try {
-      const custom = JSON.parse(customRaw) as Record<string, unknown>
-      if (typeof custom.id === 'string' && typeof custom.label === 'string' && typeof custom.internalPort === 'number') {
-        return custom as unknown as PresetMetadata // trusted: relaykit itself wrote this env blob at deploy time
-      }
+      const custom = parsePresetMetadata(JSON.parse(customRaw)) // trusted writer (relaykit itself), still guard-parsed
+      if (custom) return custom
     } catch {
       // unreadable custom blob — keep resolving
     }
@@ -2159,9 +2122,9 @@ export const appRouter = router({
       const out: BundledPresetMigration[] = []
       for (const dir of await fs.readdir(PRESETS_DIR)) {
         try {
-          const meta = JSON.parse(await fs.readFile(path.join(PRESETS_DIR, dir, 'metadata.json'), 'utf-8')) as {
-            id?: string; label?: string; type?: string; icon?: string; description?: string; repo?: string; version?: string; serviceName?: string; internalPort?: number
-          }
+          const meta = parsePresetMetadata(JSON.parse(await fs.readFile(path.join(PRESETS_DIR, dir, 'metadata.json'), 'utf-8')))
+          if (!meta) continue
+          const requiredConfig = meta.requiredConfig
           if (!meta.id || !meta.label || !meta.internalPort) continue
           const compose = await fs.readFile(path.join(PRESETS_DIR, dir, 'docker-compose.yml'), 'utf-8')
           const extraFiles: Record<string, string> = {}
@@ -2182,6 +2145,7 @@ export const appRouter = router({
             extraFiles,
             internalPort: meta.internalPort,
             serviceName: meta.serviceName ?? null,
+            requiredConfig,
           })
         } catch {
           // skip dirs without a complete preset

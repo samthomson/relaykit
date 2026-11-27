@@ -65,6 +65,43 @@ export type PresetReleasePayload = {
   extraDomains?: PresetExtraDomain[]
 }
 
+/** Deployable preset metadata — the shape bundled metadata.json files, nostr releases, and
+ * custom-service env blobs are all resolved into. */
+export type PresetMetadata = {
+  id: string
+  label: string
+  description?: string
+  type?: string
+  serviceName?: string
+  version?: string
+  internalPort: number
+  domainConfigKey?: string
+  /** additional public domains for sidecar containers (e.g. pulse's bundled ntfy server) */
+  extraDomains?: PresetExtraDomain[]
+  requiredConfig: PresetField[]
+  repo?: string
+  icon?: string
+}
+
+/** Validate an untrusted JSON value (bundled metadata.json, custom-service env blob) as PresetMetadata. */
+export const parsePresetMetadata = (value: unknown): PresetMetadata | null => {
+  if (!isPlainObject(value)) return null
+  if (typeof value.id !== 'string' || typeof value.label !== 'string' || typeof value.internalPort !== 'number') return null
+  return {
+    id: value.id,
+    label: value.label,
+    ...(typeof value.version === 'string' ? { version: value.version } : {}),
+    ...(typeof value.description === 'string' ? { description: value.description } : {}),
+    ...(typeof value.type === 'string' ? { type: value.type } : {}),
+    internalPort: value.internalPort,
+    ...(typeof value.domainConfigKey === 'string' ? { domainConfigKey: value.domainConfigKey } : {}),
+    ...(Array.isArray(value.extraDomains) ? { extraDomains: value.extraDomains as PresetExtraDomain[] } : {}),
+    requiredConfig: parsePresetFields(value.requiredConfig),
+    ...(typeof value.repo === 'string' ? { repo: value.repo } : {}),
+    ...(typeof value.icon === 'string' ? { icon: value.icon } : {}),
+  }
+}
+
 /** A 32267 merged with one of its 30063 releases — the shape deploy code consumes. */
 export type ResolvedPreset = {
   id: string
@@ -104,8 +141,9 @@ export type BundledPresetMigration = {
   version: string
   compose: string
   extraFiles: Record<string, string>
-  internalPort: number
   serviceName: string | null
+  requiredConfig: PresetField[]
+  internalPort: number
 }
 
 export type NostrEvent = {
@@ -127,7 +165,23 @@ export type NostrEvent = {
 const VERSION_RE = /^v?(\d{1,6})(?:\.(\d{1,6}))?(?:\.(\d{1,6}))?(?:-[\w.]+)?$/
 
 /** checkPresetUpdates response — per deployed compose id; null = not installed from nostr. */
+
+/** Trimmed catalog entry used by the authoring prefill picker. */
+export type PrefillPreset = {
+  id: string
+  label: string
+  summary?: string
+  type?: string
+  repo?: string
+  icon?: string
+  readme?: string
+  version: string
+  eventId: string
+}
 export type PresetUpdateStatus = { hasUpdate: boolean; newVersion: string | null; notes: string | null; newEventId: string | null } | null
+
+/** One extra (non-compose) file in an authored release payload. */
+export type ExtraFile = { name: string; content: string }
 export type PresetUpdatesByComposeId = Record<string, PresetUpdateStatus>
 
 
@@ -148,6 +202,21 @@ const parseVersion = (v: string): ParsedVersion | null => {
     pre: v.includes('-'),
   }
 }
+
+/** Validate an untrusted JSON value as a PresetField[] (bundled metadata.json, pasted json). */
+export const parsePresetFields = (value: unknown): PresetField[] => {
+  if (!Array.isArray(value)) return []
+  const fields: PresetField[] = []
+  for (const item of value) {
+    if (!isPlainObject(item)) continue
+    if (typeof item.id !== 'string' || typeof item.name !== 'string') continue
+    fields.push(item as PresetField)
+  }
+  return fields
+}
+
+/** A catalog entry as served to clients: the resolved preset without the (heavy) payload files. */
+export type CatalogEntry = Omit<ResolvedPreset, 'files'> & { publisherNpub: string }
 
 /** >0 if a is newer, <0 if b is newer, 0 if identical version. A pre-release is older than its release. */
 export const comparePresetVersions = (a: string, b: string): number => {
