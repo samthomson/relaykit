@@ -79,9 +79,12 @@ if [ -z "$BOOTSTRAP_KEY" ]; then
   docker compose exec -T dokploy-postgres psql -U dokploy -d dokploy -c "UPDATE \"user\" SET role = 'admin' WHERE email = '$SYSTEM_EMAIL';" > /dev/null 2>&1
   echo "✓ User promoted to admin"
 
-  # Provision the bootstrap API key (pure REST, no browser)
+  # Provision the bootstrap API key (pure REST, no browser). Always push the repo's copy
+  # of the setup script first — the image's baked copy can be older than the repo, and
+  # setup fixes must not wait for an image release.
   echo ""
   echo "Provisioning API key..."
+  docker compose cp scripts/automate-dokploy-setup.js "$RELAYKIT_SERVICE":/app/scripts/automate-dokploy-setup.js
   docker compose exec -T -e SYSTEM_EMAIL="$SYSTEM_EMAIL" -e SYSTEM_PASSWORD="$SYSTEM_PASSWORD" -e OWNER_NPUB="$OWNER_NPUB" "$RELAYKIT_SERVICE" node /app/scripts/automate-dokploy-setup.js
 
   BOOTSTRAP_KEY=$(docker compose exec -T "$RELAYKIT_SERVICE" sh -lc "cat /app/.relaykit/bootstrap-key" | tr -d '\r\n')
