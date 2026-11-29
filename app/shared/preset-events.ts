@@ -60,7 +60,8 @@ export type PresetReleasePayload = {
   files: Record<string, string>
   config: PresetField[]
   internalPort: number
-  serviceName?: string
+  /** compose service Traefik routes to — required, a release without it can't get a domain */
+  serviceName: string
   domainConfigKey?: string
   extraDomains?: PresetExtraDomain[]
 }
@@ -92,6 +93,7 @@ export const parsePresetMetadata = (value: unknown): PresetMetadata | null => {
     label: value.label,
     ...(typeof value.version === 'string' ? { version: value.version } : {}),
     ...(typeof value.description === 'string' ? { description: value.description } : {}),
+    ...(typeof value.serviceName === 'string' ? { serviceName: value.serviceName } : {}),
     ...(typeof value.type === 'string' ? { type: value.type } : {}),
     internalPort: value.internalPort,
     ...(typeof value.domainConfigKey === 'string' ? { domainConfigKey: value.domainConfigKey } : {}),
@@ -141,8 +143,10 @@ export type BundledPresetMigration = {
   version: string
   compose: string
   extraFiles: Record<string, string>
-  serviceName: string | null
+  serviceName: string
   requiredConfig: PresetField[]
+  domainConfigKey: string | null
+  extraDomains: PresetExtraDomain[]
   internalPort: number
 }
 
@@ -240,7 +244,29 @@ export const latestReleaseEvent = (events: NostrEvent[]): NostrEvent | null =>
     return best
   }, null)
 
-// ---------- strict parsing (malformed events are ignored whole) ----------
+/** Badge text for a pending release swap: semver-newer reads as an update; a same-version
+ * swap is a republish (nostr events are immutable — fixes ship as new events); a lower
+ * head is a publisher rollback. */
+export const presetUpdateLabel = (installedVersion: string | null | undefined, newVersion: string): string => {
+  if (!installedVersion) return `update → v${newVersion}`
+  const cmp = comparePresetVersions(newVersion, installedVersion)
+  if (cmp > 0) return `update → v${newVersion}`
+  if (cmp === 0) return `republished → v${newVersion}`
+  return `rolled back → v${newVersion}`
+}
+
+/** Next patch version up from v (e.g. 1.2.3 → 1.2.4). */
+export const bumpPatch = (v: string): string => {
+  const m = /^(\d+)\.(\d+)\.(\d+)/.exec(v)
+  return m ? `${m[1]}.${m[2]}.${Number(m[3]) + 1}` : '1.0.1'
+}
+
+/** True when b is a major-version jump from a (1.x → 2.x). Major upgrades are never
+ * offered as in-place updates — breaking changes need a fresh deploy. */
+export const isMajorBump = (a: string | null | undefined, b: string): boolean => {
+  const majorOf = (v: string) => Number(/^(\d+)/.exec(v.trim())?.[1] ?? 0)
+  return !!a && majorOf(b) > majorOf(a)
+}
 
 export const tagValue = (event: NostrEvent, name: string): string | null =>
   event.tags.find((t) => t[0] === name)?.[1] ?? null
@@ -276,7 +302,7 @@ export const parseReleaseEvent = (event: NostrEvent): { payload: PresetReleasePa
   if (typeof files['docker-compose.yml'] !== 'string') return null
   if (!Array.isArray(config) || !config.every(isValidPresetField)) return null
   if (typeof internalPort !== 'number' || !Number.isInteger(internalPort) || internalPort < 1 || internalPort > 65535) return null
-  if (serviceName !== undefined && typeof serviceName !== 'string') return null
+  if (typeof serviceName !== 'string' || serviceName.length === 0) return null
   if (domainConfigKey !== undefined && typeof domainConfigKey !== 'string') return null
   const fileMap: Record<string, string> = {}
   for (const [file, text] of Object.entries(files)) {
@@ -381,9 +407,9 @@ export const buildReleaseTemplate = (appId: string, version: string, payload: Pr
     files: payload.files,
     config: payload.config,
     internalPort: payload.internalPort,
-    ...(payload.serviceName ? { serviceName: payload.serviceName } : {}),
-    ...(payload.domainConfigKey ? { domainConfigKey: payload.domainConfigKey } : {}),
+    serviceName: payload.serviceName,
     ...(payload.extraDomains ? { extraDomains: payload.extraDomains } : {}),
+    ...(payload.domainConfigKey ? { domainConfigKey: payload.domainConfigKey } : {}),
   }),
 })
 
@@ -404,3 +430,30 @@ export const buildAppTemplate = (appId: string, meta: PresetAppMeta, currentRele
   ],
   content: meta.description,
 })
+
+/** The two unsigned events a bundled preset republishes as (migration + seeding). The
+ * listing's `e` pointer is only known after the release is signed, so it's a closure. */
+export const buildMigrationEvents = (preset: BundledPresetMigration, version: string = preset.version) => {
+  const payload: PresetReleasePayload = {
+    notes: `initial nostr release — migrated from bundled preset ${preset.id}`,
+    files: { 'docker-compose.yml': preset.compose, ...preset.extraFiles },
+    config: preset.requiredConfig,
+    internalPort: preset.internalPort,
+    serviceName: preset.serviceName,
+    ...(preset.domainConfigKey ? { domainConfigKey: preset.domainConfigKey } : {}),
+    ...(preset.extraDomains.length > 0 ? { extraDomains: preset.extraDomains } : {}),
+  }
+  const meta: PresetAppMeta = {
+    name: preset.name,
+    summary: preset.summary ?? '',
+    description: preset.summary ?? '',
+    // path icons (/presets/x/logo.png) aren't reachable from nostr — only plain emoji-ish values go on the event
+    emoji: preset.emoji && !preset.emoji.startsWith('/') ? preset.emoji : undefined,
+    type: preset.type ?? undefined,
+    repository: preset.repository ?? undefined,
+  }
+  return {
+    release: buildReleaseTemplate(preset.id, version, payload),
+    buildListing: (releaseId: string | null) => buildAppTemplate(preset.id, meta, releaseId),
+  }
+}

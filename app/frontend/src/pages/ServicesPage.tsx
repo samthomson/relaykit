@@ -14,8 +14,7 @@ import {
 import type { ServiceInsightsResponse } from '../../../shared/insights';
 import { EmbeddedAppModal } from '../embedded/EmbeddedAppModal';
 import { AddServicePresetModal } from '../components/AddServicePresetModal';
-import { PresetUpdateModal } from '../components/PresetUpdateModal';
-import { type CatalogEntry, type PresetUpdatesByComposeId } from '../../../shared/preset-events';
+import { presetUpdateLabel, type CatalogEntry, type PresetUpdatesByComposeId } from '../../../shared/preset-events';
 import { NsiteDeployFields, buildNsiteDeployDefaults, prepareNsiteConfigForSave } from '../components/NsiteDeployFields';
 import { DomainField, NpubField, RelaysField } from '../components/PresetFieldInputs';
 import { NpanelSiteIdentity } from '../components/NpanelSiteIdentity';
@@ -304,8 +303,8 @@ const MoveServiceModal = ({
   );
 };
 
-/** Catalog entry as consumed by the picker + deploy modal (bundled presets already use `name`). */
-const toPickerPreset = (p: CatalogEntry) => ({ ...p, name: p.label, version: p.source.version });
+/** Catalog entry as consumed by the picker + deploy modal (bundled + nostr presets share `label`). */
+const toPickerPreset = (p: CatalogEntry) => ({ ...p, version: p.source.version });
 
 const AddServiceButton = ({
   preselectedEnvironmentId,
@@ -470,7 +469,7 @@ const ServiceCard = ({
   availableRelays,
   showDetails,
   presetUpdate,
-  onUpdatePreset,
+  onUpdated,
   summary,
 }: {
   service: any;
@@ -494,7 +493,7 @@ const ServiceCard = ({
   availableRelays: string[];
   showDetails: boolean;
   presetUpdate?: { hasUpdate: boolean; newVersion: string | null; notes: string | null } | null;
-  onUpdatePreset?: () => void;
+  onUpdated?: () => void;
   summary?: {
     cpuPct: number | null;
     memoryUsedPct: number | null;
@@ -525,6 +524,10 @@ const ServiceCard = ({
     setDetailsInitialSection('config');
     setDetailsModalOpen(true);
   };
+  const openUpdate = () => {
+    setDetailsInitialSection('preset');
+    setDetailsModalOpen(true);
+  };
   const openDetails = () => {
     if (isEditing) onCancelEdit();
     setDetailsInitialSection('info');
@@ -551,6 +554,9 @@ const ServiceCard = ({
   const manageItems: { label: string; onClick: () => void; danger?: boolean }[] = [];
   if (domain && !isEditing) {
     manageItems.push({ label: 'edit domain', onClick: () => onEditDomain(service.composeId, domain) });
+  }
+  if (service.presetSource) {
+    manageItems.push({ label: 'preset info', onClick: openUpdate });
   }
   if (service.canEditConfig) {
     manageItems.push({ label: 'edit config', onClick: openConfig });
@@ -634,6 +640,8 @@ const ServiceCard = ({
     onSaveDomain,
     onCancelEdit,
     onCopy,
+    presetUpdate,
+    onUpdated,
     onOpenRelayExplorer: () => setShowExplorer(true),
     onOpenBlossomExplorer: () => setShowBlossomExplorer(true),
     onOpenNsiteExplorer: () => setShowNsiteExplorer(true),
@@ -753,10 +761,10 @@ const ServiceCard = ({
                           style={{ cursor: 'pointer' }}
                           onClick={(e) => {
                             e.stopPropagation();
-                            onUpdatePreset?.();
+                            openUpdate();
                           }}
                         >
-                          update → v{presetUpdate.newVersion}
+                          {presetUpdateLabel(service.presetSource?.version, presetUpdate.newVersion ?? '?')}
                         </Badge>
                       )}
                       {nip42Badge}
@@ -814,10 +822,10 @@ const ServiceCard = ({
                           style={{ cursor: 'pointer' }}
                           onClick={(e) => {
                             e.stopPropagation();
-                            onUpdatePreset?.();
+                            openUpdate();
                           }}
                         >
-                          update → v{presetUpdate.newVersion}
+                          {presetUpdateLabel(service.presetSource?.version, presetUpdate.newVersion ?? '?')}
                         </Badge>
                       )}
                       {nip42Badge}
@@ -1083,7 +1091,6 @@ export const ServiceList = () => {
   const [tlsRestarting, setTlsRestarting] = useState(false);
 
   const [presetUpdates, setPresetUpdates] = useState<PresetUpdatesByComposeId | null>(null);
-  const [updateTarget, setUpdateTarget] = useState<{ composeId: string; label: string } | null>(null);
 
   const [newProjectName, setNewProjectName] = useState('');
   const [creatingProject, setCreatingProject] = useState(false);
@@ -1684,7 +1691,7 @@ export const ServiceList = () => {
                                 <ServiceCard
                                   key={service.composeId}
                                   presetUpdate={presetUpdates?.[service.composeId] ?? null}
-                                  onUpdatePreset={() => setUpdateTarget({ composeId: service.composeId, label: service.name })}
+                                  onUpdated={loadData}
                                   service={service}
                                   serverIp={serverIp}
                                   editingDomain={editingDomain}
@@ -1770,7 +1777,7 @@ export const ServiceList = () => {
                                     <ServiceCard
                                       key={service.composeId}
                                       presetUpdate={presetUpdates?.[service.composeId] ?? null}
-                                      onUpdatePreset={() => setUpdateTarget({ composeId: service.composeId, label: service.name })}
+                                      onUpdated={loadData}
                                       service={service}
                                       serverIp={serverIp}
                                       editingDomain={editingDomain}
@@ -1912,16 +1919,6 @@ export const ServiceList = () => {
         </Stack>
       </Modal>
 
-      <PresetUpdateModal
-        opened={!!updateTarget}
-        composeId={updateTarget?.composeId ?? null}
-        serviceLabel={updateTarget?.label ?? ''}
-        onClose={() => setUpdateTarget(null)}
-        onUpdated={() => {
-          setUpdateTarget(null);
-          triggerRefresh();
-        }}
-      />
     </Stack>
   );
 };
@@ -2053,7 +2050,7 @@ const DeployModal = ({
     <Modal opened onClose={onClose} title={
       <Group gap="xs">
         {renderIcon(preset.icon, 18)}
-        <Text fw={700}>Deploy {preset.name}</Text>
+        <Text fw={700}>Deploy {preset.label}</Text>
       </Group>
     } size="md" centered styles={{ body: { maxHeight: '85vh', overflow: 'auto' } }}>
       <Stack gap="md">

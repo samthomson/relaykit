@@ -104,6 +104,22 @@ export const getReleasesFor = async (pubkey: string, appId: string): Promise<Nos
   return events.filter((ev) => !!parseReleaseEvent(ev))
 }
 
+/** All release versions per appId for one publisher — the migrate page uses this to
+ * pick free versions, in one relay round-trip instead of one per preset. */
+export const getReleaseVersionsByAuthor = async (pubkey: string): Promise<Record<string, string[]>> => {
+  const relays = await getCatalogRelays()
+  const events = verifiedEvents(
+    await pool.querySync(relays, { kinds: [PRESET_RELEASE_KIND], authors: [pubkey] }),
+  )
+  const versionsByAppId: Record<string, string[]> = {}
+  for (const ev of events) {
+    const info = parseReleaseEvent(ev)
+    if (!info) continue
+    ;(versionsByAppId[info.appId] ??= []).push(info.version)
+  }
+  return versionsByAppId
+}
+
 export type PresetUpdate = {
   hasUpdate: boolean
   currentEventId: string

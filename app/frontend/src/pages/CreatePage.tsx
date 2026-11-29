@@ -4,12 +4,12 @@ import { IconExternalLink } from '@tabler/icons-react';
 import { useDisclosure } from '@mantine/hooks';
 import { SimplePool } from 'nostr-tools/pool';
 import { toast } from 'sonner';
-import { buildAppTemplate, buildReleaseTemplate, isValidPresetVersion, type CatalogEntry, type ExtraFile, type PrefillPreset, type PresetField, type PresetReleasePayload } from '../../../shared/preset-events';
+import { bumpPatch, buildAppTemplate, buildReleaseTemplate, isValidPresetVersion, type CatalogEntry, type ExtraFile, type PrefillPreset, type PresetExtraDomain, type PresetField, type PresetReleasePayload } from '../../../shared/preset-events';
 import { SERVICE_TYPE, type ServiceType } from '../../../shared/serviceType';
 import { trpc } from '../trpc';
 import { FormSection } from '../components/FormSection';
 import { IconUploaderModal } from '../components/IconUploaderModal';
-import { checkNostrExtension, signNostrEvent } from '../lib/nostr';
+import { checkNostrExtension, getNostrPublicKey, releaseCoordinateTaken, signNostrEvent } from '../lib/nostr';
 
 const COMPOSE_SCAFFOLD = `# Routing is configured via Dokploy's Domains API, not Traefik labels here.
 # Use {{DEPLOY_SUFFIX}} in volume names so each deployment gets its own volume.
@@ -34,16 +34,21 @@ networks:
 const TYPE_OPTIONS = Object.values(SERVICE_TYPE)
 const slugify = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
 
-/** Routing target auto-detected from the compose text: first service key + its first exposed port. */
-const routingFromCompose = (compose: string): { serviceName: string; port: string } => ({
-  serviceName: /^ {2}([a-z0-9_-]+):\s*$/m.exec(compose)?.[1] ?? '',
-  port: /expose:\s*\n\s*-\s*"?(\d+)/.exec(compose)?.[1] ?? '',
-})
+/** Routing target auto-detected from the compose text: the first service attached to
+ * dokploy-network (the routable one — multi-service presets keep sidecars on private
+ * networks), falling back to the first service; port = its first exposed port. */
+const routingFromCompose = (compose: string): { serviceName: string; port: string } => {
+  const blocks = compose.split(/^ {2}(?=[a-z0-9_-]+:$)/m).slice(1)
+  const nameOf = (block: string) => /^([a-z0-9_-]+):$/m.exec(block)?.[1] ?? ''
+  const routable =
+    blocks.find((block) => block.includes('dokploy-network') && /expose:/.test(block)) ??
+    blocks.find((block) => /expose:/.test(block)) ?? ''
+  return {
+    serviceName: nameOf(routable),
+    port: /expose:\s*\n\s*-\s*"?(\d+)/.exec(routable)?.[1] ?? '',
+  }
+}
 
-const bumpPatch = (v: string) => {
-  const m = /^(\d+)\.(\d+)\.(\d+)/.exec(v);
-  return m ? `${m[1]}.${m[2]}.${Number(m[3]) + 1}` : '1.0.1';
-};
 
 /** Author custom services: write a compose, deploy it here to test, then publish it as nostr events anyone can install. */
 export const CreatePage = () => {
@@ -57,6 +62,8 @@ export const CreatePage = () => {
   const [compose, setCompose] = useState(COMPOSE_SCAFFOLD);
   const [extraFiles, setExtraFiles] = useState<ExtraFile[]>([]);
   const [configFields, setConfigFields] = useState<PresetField[]>([]);
+  const [domainConfigKey, setDomainConfigKey] = useState('');
+  const [extraDomains, setExtraDomains] = useState<PresetExtraDomain[]>([]);
   const [version, setVersion] = useState('1.0.0');
   const [notes, setNotes] = useState('initial release');
   const [catalogPresets, setCatalogPresets] = useState<PrefillPreset[]>([]);
@@ -115,9 +122,9 @@ const prefillFrom = async (eventId: string) => {
       if (/^https?:\/\//.test(catalogPreset.icon)) setIconUrl(catalogPreset.icon);
       else setEmoji(catalogPreset.icon);
     }
-    setVersion(bumpPatch(release.version));
-    setNotes('');
     setConfigFields(release.payload.config ?? []);
+    setDomainConfigKey(release.payload.domainConfigKey ?? '');
+    setExtraDomains(release.payload.extraDomains ?? []);
     setCompose(release.payload.files['docker-compose.yml'] ?? COMPOSE_SCAFFOLD);
     setExtraFiles(
       Object.entries(release.payload.files)
@@ -159,6 +166,11 @@ const prefillFrom = async (eventId: string) => {
       toast.error('a nostr extension (NIP-07) is required to publish');
       return;
     }
+    const pk = await getNostrPublicKey();
+    if (catalogRelays.length > 0 && (await releaseCoordinateTaken(pk, appId, version, catalogRelays))) {
+      toast.error(`v${version} is already published — a version is a one-off; bump it (e.g. ${bumpPatch(version)}) to publish again`);
+      return;
+    }
     setPublishing(true);
     try {
       const payload: PresetReleasePayload = {
@@ -166,7 +178,11 @@ const prefillFrom = async (eventId: string) => {
         files: { 'docker-compose.yml': compose, ...Object.fromEntries(extraFiles.filter((f) => f.name.trim()).map((f) => [f.name.trim(), f.content])) },
         config: configFields,
         internalPort: Number(derivedRouting.port),
-        ...(derivedRouting.serviceName ? { serviceName: derivedRouting.serviceName } : {}),
+        ...(domainConfigKey.trim() ? { domainConfigKey: domainConfigKey.trim().toUpperCase() } : {}),
+        ...(extraDomains.filter((d) => d.configKey.trim() && d.serviceName.trim()).length > 0
+          ? { extraDomains: extraDomains.filter((d) => d.configKey.trim() && d.serviceName.trim()).map((d) => ({ configKey: d.configKey.trim().toUpperCase(), serviceName: d.serviceName.trim(), internalPort: Number(d.internalPort) })) }
+          : {}),
+        serviceName: derivedRouting.serviceName,
       };
       const releaseTemplate = buildReleaseTemplate(appId, version, payload);
       const release = await signNostrEvent({
@@ -379,6 +395,49 @@ const prefillFrom = async (eventId: string) => {
               paste json
             </Button>
           </Group>
+
+          <TextInput
+            label="domain env id"
+            description="which config field holds the public host — defaults to RELAY_HOST (e.g. BLOSSOM_HOST, NSITE_ROUTER_HOST)"
+            placeholder="RELAY_HOST (default)"
+            value={domainConfigKey}
+            onChange={(e) => setDomainConfigKey(e.currentTarget.value)}
+          />
+          <div>
+            <Text size="sm" fw={500} mb={6}>extra domains</Text>
+            <Text size="xs" c="dimmed" mb={6}>extra public hosts routed to sidecar containers (e.g. an ntfy server)</Text>
+            <Stack gap="sm">
+              {extraDomains.map((domain, index) => (
+                <Group key={index} grow gap="sm" wrap="wrap" align="flex-end">
+                  <TextInput
+                    label="env id"
+                    placeholder="NTFY_DOMAIN"
+                    size="xs"
+                    value={domain.configKey}
+                    onChange={(e) => setExtraDomains(extraDomains.map((d, i) => (i === index ? { ...d, configKey: e.currentTarget.value.toUpperCase() } : d)))}
+                  />
+                  <TextInput
+                    label="container"
+                    placeholder="ntfy"
+                    size="xs"
+                    value={domain.serviceName}
+                    onChange={(e) => setExtraDomains(extraDomains.map((d, i) => (i === index ? { ...d, serviceName: e.currentTarget.value } : d)))}
+                  />
+                  <TextInput
+                    label="port"
+                    placeholder="80"
+                    size="xs"
+                    value={String(domain.internalPort)}
+                    onChange={(e) => setExtraDomains(extraDomains.map((d, i) => (i === index ? { ...d, internalPort: Number(e.currentTarget.value) || 0 } : d)))}
+                  />
+                  <Button variant="subtle" color="red" size="xs" onClick={() => setExtraDomains(extraDomains.filter((_, i) => i !== index))}>remove</Button>
+                </Group>
+              ))}
+              <Group>
+                <Button variant="outline" color="relaykit" size="xs" onClick={() => setExtraDomains([...extraDomains, { configKey: '', serviceName: '', internalPort: 80 }])}>add extra domain</Button>
+              </Group>
+            </Stack>
+          </div>
         </Stack>
       </FormSection>
 

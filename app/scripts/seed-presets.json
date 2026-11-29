@@ -1,0 +1,487 @@
+[
+  {
+    "preset": "blossom",
+    "release": {
+      "kind": 30063,
+      "tags": [
+        [
+          "d",
+          "blossom@1.0.0"
+        ],
+        [
+          "i",
+          "blossom"
+        ],
+        [
+          "version",
+          "1.0.0"
+        ],
+        [
+          "c",
+          "stable"
+        ],
+        [
+          "f",
+          "relaykit"
+        ],
+        [
+          "f",
+          "docker-compose"
+        ]
+      ],
+      "content": "{\"notes\":\"initial nostr release — migrated from bundled preset blossom\",\"files\":{\"docker-compose.yml\":\"# Build from bs-dokploy repo; service must be on dokploy-network for Traefik routing (Dokploy requirement)\\nservices:\\n  blossom:\\n    build: https://github.com/samthomson/bs-dokploy.git#master\\n    restart: unless-stopped\\n    entrypoint: [\\\"/bin/sh\\\", \\\"-c\\\"]\\n    # Must be a single list item — a bare string gets word-split by Compose and drops `&& exec deno...`\\n    command:\\n      - |\\n        /app/entrypoint.sh && exec deno task start\\n    environment:\\n      DASHBOARD_USER: ${DASHBOARD_USER:-admin}\\n      DASHBOARD_PASS: ${DASHBOARD_PASS}\\n      ALLOWED_PUBKEYS: ${ALLOWED_PUBKEYS:-}\\n      REQUIRE_UPLOAD_AUTH: ${REQUIRE_UPLOAD_AUTH:-true}\\n      REQUIRE_MEDIA_AUTH: ${REQUIRE_MEDIA_AUTH:-false}\\n    volumes:\\n      - blossom_data_{{DEPLOY_SUFFIX}}:/app/data\\n    expose:\\n      - \\\"3000\\\"\\n    networks:\\n      - dokploy-network\\n\\nvolumes:\\n  blossom_data_{{DEPLOY_SUFFIX}}:\\n\\nnetworks:\\n  dokploy-network:\\n    external: true\\n\"},\"config\":[{\"id\":\"BLOSSOM_HOST\",\"name\":\"Blossom Domain\",\"type\":\"string\",\"required\":true,\"description\":\"The domain for your Blossom server (e.g., media.example.com)\",\"placeholder\":\"media.example.com\"},{\"id\":\"DASHBOARD_PASS\",\"name\":\"Dashboard Password\",\"type\":\"string\",\"required\":true,\"description\":\"Admin dashboard password\",\"placeholder\":\"your-secure-password\"},{\"id\":\"DASHBOARD_USER\",\"name\":\"Dashboard Username\",\"type\":\"string\",\"required\":false,\"default\":\"admin\",\"description\":\"Admin dashboard username\"},{\"id\":\"ALLOWED_PUBKEYS\",\"name\":\"Allowed Pubkeys (hex)\",\"type\":\"string\",\"required\":false,\"description\":\"Comma-separated hex pubkeys allowed to upload. Empty = any authenticated user\"}],\"internalPort\":3000,\"serviceName\":\"blossom\",\"domainConfigKey\":\"BLOSSOM_HOST\"}"
+    },
+    "listing": {
+      "kind": 32267,
+      "tags": [
+        [
+          "d",
+          "blossom"
+        ],
+        [
+          "name",
+          "Blossom"
+        ],
+        [
+          "f",
+          "relaykit"
+        ],
+        [
+          "f",
+          "docker-compose"
+        ],
+        [
+          "summary",
+          "A Blossom media server for Nostr"
+        ],
+        [
+          "emoji",
+          "🌸"
+        ],
+        [
+          "t",
+          "blossom"
+        ],
+        [
+          "repository",
+          "https://github.com/hzrd149/blossom"
+        ]
+      ],
+      "content": "A Blossom media server for Nostr"
+    }
+  },
+  {
+    "preset": "chapar",
+    "release": {
+      "kind": 30063,
+      "tags": [
+        [
+          "d",
+          "chapar@1.0.0"
+        ],
+        [
+          "i",
+          "chapar"
+        ],
+        [
+          "version",
+          "1.0.0"
+        ],
+        [
+          "c",
+          "stable"
+        ],
+        [
+          "f",
+          "relaykit"
+        ],
+        [
+          "f",
+          "docker-compose"
+        ]
+      ],
+      "content": "{\"notes\":\"initial nostr release — migrated from bundled preset chapar\",\"files\":{\"docker-compose.yml\":\"# Routing is configured via Dokploy's Domains API (domain.create), not Traefik labels in this file.\\n# Service must be on dokploy-network so Traefik can reach it (Dokploy requirement).\\n# Use {{DEPLOY_SUFFIX}} in volume names so each deployment gets its own volume (replaced at deploy time).\\nservices:\\n  chapar:\\n    image: dezhtech/chapar:latest\\n    restart: unless-stopped\\n    environment:\\n      RELAY_NAME: \\\"Chapar\\\"\\n      RELAY_PUBKEY: \\\"${RELAY_PUBKEY:-}\\\"\\n      RELAY_DESCRIPTION: \\\"We only accept kind 1059 events!\\\"\\n      RELAY_URL: \\\"wss://${RELAY_HOST}\\\"\\n      RELAY_ICON: \\\"\\\"\\n      RELAY_BANNER: \\\"\\\"\\n      RELAY_CONTACT: \\\"${RELAY_CONTACT:-}\\\"\\n      WORKING_DIR: \\\"chapar_wd/\\\"\\n      RELAY_PORT: \\\":1717\\\"\\n    volumes:\\n      - chapar_data_{{DEPLOY_SUFFIX}}:/app/chapar_wd\\n    expose:\\n      - \\\"1717\\\"\\n    networks:\\n      - dokploy-network\\n\\nvolumes:\\n  chapar_data_{{DEPLOY_SUFFIX}}:\\n\\nnetworks:\\n  dokploy-network:\\n    external: true\\n\"},\"config\":[{\"id\":\"RELAY_HOST\",\"name\":\"Relay Domain\",\"type\":\"string\",\"required\":true,\"description\":\"The domain name for your Nostr relay (e.g., relay.example.com)\",\"placeholder\":\"relay.example.com\"},{\"id\":\"RELAY_PUBKEY\",\"name\":\"Owner Pubkey (hex)\",\"type\":\"string\",\"required\":false,\"description\":\"The relay owner's public key in hex format\",\"placeholder\":\"abc123...\"},{\"id\":\"RELAY_CONTACT\",\"name\":\"Contact\",\"type\":\"string\",\"required\":false,\"description\":\"Contact info for the relay operator\",\"placeholder\":\"info@example.com\"}],\"internalPort\":1717,\"serviceName\":\"chapar\"}"
+    },
+    "listing": {
+      "kind": 32267,
+      "tags": [
+        [
+          "d",
+          "chapar"
+        ],
+        [
+          "name",
+          "Chapar"
+        ],
+        [
+          "f",
+          "relaykit"
+        ],
+        [
+          "f",
+          "docker-compose"
+        ],
+        [
+          "summary",
+          "A Nostr relay that only accepts chat app events (NIP-59)"
+        ],
+        [
+          "t",
+          "relay"
+        ],
+        [
+          "repository",
+          "https://github.com/dezh-tech/ddsr/tree/main/chapar"
+        ]
+      ],
+      "content": "A Nostr relay that only accepts chat app events (NIP-59)"
+    }
+  },
+  {
+    "preset": "grasp",
+    "release": {
+      "kind": 30063,
+      "tags": [
+        [
+          "d",
+          "grasp@1.0.0"
+        ],
+        [
+          "i",
+          "grasp"
+        ],
+        [
+          "version",
+          "1.0.0"
+        ],
+        [
+          "c",
+          "stable"
+        ],
+        [
+          "f",
+          "relaykit"
+        ],
+        [
+          "f",
+          "docker-compose"
+        ]
+      ],
+      "content": "{\"notes\":\"initial nostr release — migrated from bundled preset grasp\",\"files\":{\"docker-compose.yml\":\"# Routing is configured via Dokploy's Domains API (domain.create), not Traefik labels in this file.\\n# Service must be on dokploy-network so Traefik can reach it (Dokploy requirement).\\n# One route to port 7334 covers BOTH git smart-http and the nostr relay (wss).\\n#\\n# Dokploy raw compose only sends this file, not local build context, so build from a remote\\n# repo holding the Dockerfile (mirrors the blossom preset). Push app/presets/grasp/Dockerfile\\n# to that repo and pin a tag for deliberate version control.\\nservices:\\n  grasp:\\n    build: https://github.com/samthomson/grasp-dokploy.git#master\\n    restart: unless-stopped\\n    environment:\\n      NGIT_DOMAIN: ${NGIT_DOMAIN}\\n      NGIT_BIND_ADDRESS: 0.0.0.0:7334\\n      NGIT_DATABASE_BACKEND: lmdb\\n      NGIT_GIT_DATA_PATH: /data/git\\n      NGIT_RELAY_DATA_PATH: /data/relay\\n      NGIT_RELAY_NAME: ${NGIT_RELAY_NAME:-}\\n      NGIT_RELAY_DESCRIPTION: ${NGIT_RELAY_DESCRIPTION:-}\\n      NGIT_SYNC_BOOTSTRAP_RELAY_URL: ${NGIT_SYNC_BOOTSTRAP_RELAY_URL:-}\\n      NGIT_GRASP06_ENABLE: ${NGIT_GRASP06_ENABLE:-false}\\n      NGIT_REPOSITORY_WHITELIST: ${NGIT_REPOSITORY_WHITELIST:-}\\n      NGIT_EVENT_BLACKLIST: ${NGIT_EVENT_BLACKLIST:-}\\n    volumes:\\n      # holds git data, relay lmdb, and the auto-generated .relay-owner.nsec (stable identity)\\n      - grasp_data_{{DEPLOY_SUFFIX}}:/data\\n    expose:\\n      - \\\"7334\\\"\\n    networks:\\n      - dokploy-network\\n\\nvolumes:\\n  grasp_data_{{DEPLOY_SUFFIX}}:\\n\\nnetworks:\\n  dokploy-network:\\n    external: true\\n\"},\"config\":[{\"id\":\"NGIT_DOMAIN\",\"name\":\"grasp domain\",\"type\":\"string\",\"required\":true,\"description\":\"public domain for your grasp server; serves both git clone/push and the nostr relay (e.g. git.example.com)\",\"placeholder\":\"git.example.com\"},{\"id\":\"NGIT_RELAY_NAME\",\"name\":\"relay name\",\"type\":\"string\",\"required\":false,\"description\":\"display name shown in the relay's nip-11 info. defaults to your domain.\"},{\"id\":\"NGIT_RELAY_DESCRIPTION\",\"name\":\"relay description\",\"type\":\"string\",\"required\":false,\"description\":\"short description shown in the relay's nip-11 info.\"},{\"id\":\"NGIT_SYNC_BOOTSTRAP_RELAY_URL\",\"name\":\"bootstrap sync relay\",\"type\":\"string\",\"required\":false,\"description\":\"optional wss relay to seed repo discovery; more relays are found automatically (e.g. wss://relay.damus.io)\",\"placeholder\":\"wss://relay.damus.io\"},{\"id\":\"NGIT_GRASP06_ENABLE\",\"name\":\"accept contributor prs\",\"type\":\"boolean\",\"required\":false,\"default\":\"false\",\"description\":\"enable grasp-06 so anyone can push pr branches without pre-authorisation.\"},{\"id\":\"NGIT_REPOSITORY_WHITELIST\",\"name\":\"repository whitelist\",\"type\":\"string\",\"required\":false,\"description\":\"comma-separated npub, npub/identifier, or identifier. empty = accept any repo that lists this server.\"},{\"id\":\"NGIT_EVENT_BLACKLIST\",\"name\":\"blocked authors\",\"type\":\"string\",\"required\":false,\"description\":\"comma-separated npubs whose events are always rejected.\"}],\"internalPort\":7334,\"serviceName\":\"grasp\",\"domainConfigKey\":\"NGIT_DOMAIN\"}"
+    },
+    "listing": {
+      "kind": 32267,
+      "tags": [
+        [
+          "d",
+          "grasp"
+        ],
+        [
+          "name",
+          "grasp"
+        ],
+        [
+          "f",
+          "relaykit"
+        ],
+        [
+          "f",
+          "docker-compose"
+        ],
+        [
+          "summary",
+          "Self-hosted git-over-nostr backend: git host + embedded relay (GRASP)"
+        ],
+        [
+          "t",
+          "tools"
+        ],
+        [
+          "repository",
+          "https://gitworkshop.dev/danconwaydev.com/ngit-grasp"
+        ]
+      ],
+      "content": "Self-hosted git-over-nostr backend: git host + embedded relay (GRASP)"
+    }
+  },
+  {
+    "preset": "nostr-rs-relay",
+    "release": {
+      "kind": 30063,
+      "tags": [
+        [
+          "d",
+          "nostr-rs-relay@1.0.0"
+        ],
+        [
+          "i",
+          "nostr-rs-relay"
+        ],
+        [
+          "version",
+          "1.0.0"
+        ],
+        [
+          "c",
+          "stable"
+        ],
+        [
+          "f",
+          "relaykit"
+        ],
+        [
+          "f",
+          "docker-compose"
+        ]
+      ],
+      "content": "{\"notes\":\"initial nostr release — migrated from bundled preset nostr-rs-relay\",\"files\":{\"docker-compose.yml\":\"# Routing is configured via Dokploy's Domains API (domain.create), not Traefik labels in this file.\\n# Service must be on dokploy-network so Traefik can reach it (Dokploy requirement).\\n# Use {{DEPLOY_SUFFIX}} in volume names so each deployment gets its own volume (replaced at deploy time).\\nservices:\\n  nostr-rs-relay:\\n    image: scsibug/nostr-rs-relay:latest\\n    restart: unless-stopped\\n    environment:\\n      RELAY_HOST: ${RELAY_HOST}\\n      WHITELISTED_PUBKEYS: ${WHITELISTED_PUBKEYS:-}\\n      WHITELISTED_KINDS: ${WHITELISTED_KINDS:-}\\n      BLACKLISTED_KINDS: ${BLACKLISTED_KINDS:-}\\n      REQUIRE_NIP42: ${REQUIRE_NIP42:-false}\\n    volumes:\\n      - nostr_rs_relay_data_{{DEPLOY_SUFFIX}}:/usr/src/app/db\\n    entrypoint: [\\\"/bin/sh\\\", \\\"-c\\\"]\\n    command:\\n      - |\\n        cat > /usr/src/app/config.toml <<EOF\\n        [info]\\n        relay_url = \\\"wss://${RELAY_HOST}\\\"\\n        name = \\\"nostr-rs-relay\\\"\\n        description = \\\"Relaykit nostr-rs-relay preset\\\"\\n\\n        [network]\\n        address = \\\"0.0.0.0\\\"\\n        port = 8080\\n\\n        [options]\\n        reject_future_seconds = 1800\\n\\n        [limits]\\n        limit_scrapers = false\\n        EOF\\n\\n        if [ -n \\\"${WHITELISTED_KINDS}\\\" ]; then\\n          printf \\\"event_kind_allowlist = [\\\\n\\\" >> /usr/src/app/config.toml\\n          printf \\\"%s\\\" \\\"${WHITELISTED_KINDS}\\\" | tr ',' '\\\\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | sed '/^$/d' | sed 's/^/  /;s/$/,/' >> /usr/src/app/config.toml\\n          printf \\\"]\\\\n\\\" >> /usr/src/app/config.toml\\n        elif [ -n \\\"${BLACKLISTED_KINDS}\\\" ]; then\\n          printf \\\"event_kind_blacklist = [\\\\n\\\" >> /usr/src/app/config.toml\\n          printf \\\"%s\\\" \\\"${BLACKLISTED_KINDS}\\\" | tr ',' '\\\\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | sed '/^$/d' | sed 's/^/  /;s/$/,/' >> /usr/src/app/config.toml\\n          printf \\\"]\\\\n\\\" >> /usr/src/app/config.toml\\n        fi\\n\\n        if [ -n \\\"${WHITELISTED_PUBKEYS}\\\" ] || [ \\\"${REQUIRE_NIP42}\\\" = \\\"true\\\" ]; then\\n          printf \\\"\\\\n[authorization]\\\\n\\\" >> /usr/src/app/config.toml\\n        fi\\n\\n        if [ -n \\\"${WHITELISTED_PUBKEYS}\\\" ]; then\\n          printf \\\"pubkey_whitelist = [\\\\n\\\" >> /usr/src/app/config.toml\\n          printf \\\"%s\\\" \\\"${WHITELISTED_PUBKEYS}\\\" | tr ',' '\\\\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | sed '/^$/d' | sed 's/^/  \\\"/;s/$/\\\",/' >> /usr/src/app/config.toml\\n          printf \\\"]\\\\n\\\" >> /usr/src/app/config.toml\\n        fi\\n\\n        if [ \\\"${REQUIRE_NIP42}\\\" = \\\"true\\\" ]; then\\n          printf \\\"nip42_auth = true\\\\n\\\" >> /usr/src/app/config.toml\\n        fi\\n\\n        ./nostr-rs-relay --db /usr/src/app/db\\n    expose:\\n      - \\\"8080\\\"\\n    networks:\\n      - dokploy-network\\n\\nvolumes:\\n  nostr_rs_relay_data_{{DEPLOY_SUFFIX}}:\\n\\nnetworks:\\n  dokploy-network:\\n    external: true\\n\"},\"config\":[{\"id\":\"RELAY_HOST\",\"name\":\"Relay Domain\",\"type\":\"string\",\"required\":true,\"description\":\"The domain name for your Nostr relay (e.g., relay.example.com)\",\"placeholder\":\"relay.example.com\"},{\"id\":\"WHITELISTED_PUBKEYS\",\"name\":\"Whitelisted Pubkeys (hex)\",\"type\":\"string\",\"required\":false,\"description\":\"Comma-separated hex pubkeys allowed to publish. Empty = no pubkey whitelist.\"},{\"id\":\"WHITELISTED_KINDS\",\"name\":\"Whitelisted Event Kinds\",\"type\":\"string\",\"required\":false,\"description\":\"Comma-separated event kind numbers allowed to publish. Empty = no kind whitelist.\"},{\"id\":\"BLACKLISTED_KINDS\",\"name\":\"Blacklisted Event Kinds\",\"type\":\"string\",\"required\":false,\"description\":\"Comma-separated event kind numbers to reject. Used only when Whitelisted Event Kinds is empty.\"},{\"id\":\"REQUIRE_NIP42\",\"name\":\"Require NIP-42 Auth\",\"type\":\"boolean\",\"required\":false,\"default\":\"false\",\"description\":\"Set to true to require NIP-42 authentication for publish.\"}],\"internalPort\":8080,\"serviceName\":\"nostr-rs-relay\",\"domainConfigKey\":\"RELAY_HOST\"}"
+    },
+    "listing": {
+      "kind": 32267,
+      "tags": [
+        [
+          "d",
+          "nostr-rs-relay"
+        ],
+        [
+          "name",
+          "nostr-rs-relay"
+        ],
+        [
+          "f",
+          "relaykit"
+        ],
+        [
+          "f",
+          "docker-compose"
+        ],
+        [
+          "summary",
+          "A Rust Nostr relay with built-in whitelist and kind filtering"
+        ],
+        [
+          "emoji",
+          "🦀"
+        ],
+        [
+          "t",
+          "relay"
+        ],
+        [
+          "repository",
+          "https://github.com/scsibug/nostr-rs-relay"
+        ]
+      ],
+      "content": "A Rust Nostr relay with built-in whitelist and kind filtering"
+    }
+  },
+  {
+    "preset": "notif-hub",
+    "release": {
+      "kind": 30063,
+      "tags": [
+        [
+          "d",
+          "notif-hub@1.0.0"
+        ],
+        [
+          "i",
+          "notif-hub"
+        ],
+        [
+          "version",
+          "1.0.0"
+        ],
+        [
+          "c",
+          "stable"
+        ],
+        [
+          "f",
+          "relaykit"
+        ],
+        [
+          "f",
+          "docker-compose"
+        ]
+      ],
+      "content": "{\"notes\":\"initial nostr release — migrated from bundled preset notif-hub\",\"files\":{\"docker-compose.yml\":\"# Routing is configured via Dokploy's Domains API (domain.create), not Traefik labels in this file.\\n# Service must be on dokploy-network so Traefik can reach it (Dokploy requirement).\\n#\\n# Image is published by .github/workflows/image.yml on push to master. For local dev, build the\\n# same tag from your checkout and compose will use it without pulling:\\n#   docker build -t ghcr.io/samthomson/relaykit-notif-hub:latest -f app/apps/notif-hub/Dockerfile .\\nservices:\\n  notif-hub:\\n    image: ghcr.io/samthomson/relaykit-notif-hub:${NOTIF_HUB_IMAGE_TAG:-latest}\\n    # :latest moves on every master push; without this, redeploys reuse the stale local image.\\n    # local dev (locally built tag): set NOTIF_HUB_PULL_POLICY=missing so the local build is used.\\n    pull_policy: ${NOTIF_HUB_PULL_POLICY:-always}\\n    restart: unless-stopped\\n    environment:\\n      # vapid contact subject for web push; push services reject bogus TLDs (apple: 403 BadJwtToken)\\n      VAPID_SUBJECT: https://${NOTIF_DOMAIN}\\n      # the bundled ntfy server below is the default delivery server for the ntfy channel\\n      NTFY_DEFAULT_SERVER: https://${NTFY_DOMAIN}\\n    volumes:\\n      # holds config, rules, devices, vapid keys, and the notification log\\n      - notif_hub_data_{{DEPLOY_SUFFIX}}:/data\\n    expose:\\n      - \\\"3200\\\"\\n    networks:\\n      - dokploy-network\\n\\n  # Self-hosted ntfy: the google-free push channel. The ntfy android app holds its own\\n  # connection to this server, so pushes work on grapheneos without any play services.\\n  ntfy:\\n    image: binwiederhier/ntfy:latest\\n    pull_policy: always\\n    command: serve\\n    restart: unless-stopped\\n    environment:\\n      NTFY_BASE_URL: https://${NTFY_DOMAIN}\\n      NTFY_BEHIND_PROXY: \\\"true\\\"\\n      # cache lets subscribers catch up on messages published while they were offline\\n      NTFY_CACHE_FILE: /var/cache/ntfy/cache.db\\n    volumes:\\n      - ntfy_cache_{{DEPLOY_SUFFIX}}:/var/cache/ntfy\\n    expose:\\n      - \\\"80\\\"\\n    networks:\\n      - dokploy-network\\n\\nvolumes:\\n  notif_hub_data_{{DEPLOY_SUFFIX}}:\\n  ntfy_cache_{{DEPLOY_SUFFIX}}:\\n\\nnetworks:\\n  dokploy-network:\\n    external: true\\n\"},\"config\":[{\"id\":\"NOTIF_DOMAIN\",\"name\":\"pulse domain\",\"type\":\"domain\",\"subdomain\":\"notifs\",\"required\":true,\"description\":\"public domain for this notification hub; open it on your phone and add it to your home screen to receive pushes. identity, relays and notification rules are set in the app itself.\",\"placeholder\":\"notifs.example.com\"},{\"id\":\"NTFY_DOMAIN\",\"name\":\"ntfy domain\",\"type\":\"domain\",\"subdomain\":\"ntfy\",\"required\":true,\"description\":\"domain for the bundled ntfy server — the google-free push channel. the ntfy app on android/grapheneos connects here directly, no play services involved.\",\"placeholder\":\"ntfy.example.com\"}],\"internalPort\":3200,\"serviceName\":\"notif-hub\",\"extraDomains\":[{\"configKey\":\"NTFY_DOMAIN\",\"serviceName\":\"ntfy\",\"internalPort\":80}],\"domainConfigKey\":\"NOTIF_DOMAIN\"}"
+    },
+    "listing": {
+      "kind": 32267,
+      "tags": [
+        [
+          "d",
+          "notif-hub"
+        ],
+        [
+          "name",
+          "pulse"
+        ],
+        [
+          "f",
+          "relaykit"
+        ],
+        [
+          "f",
+          "docker-compose"
+        ],
+        [
+          "summary",
+          "Pulse: nostr notifications. Personal push notifications for nostr events (mentions, replies, zaps, dms) straight to your phone as an installable pwa."
+        ],
+        [
+          "t",
+          "tools"
+        ],
+        [
+          "repository",
+          "https://github.com/samthomson/relaykit"
+        ]
+      ],
+      "content": "Pulse: nostr notifications. Personal push notifications for nostr events (mentions, replies, zaps, dms) straight to your phone as an installable pwa."
+    }
+  },
+  {
+    "preset": "npanel",
+    "release": {
+      "kind": 30063,
+      "tags": [
+        [
+          "d",
+          "npanel@1.0.0"
+        ],
+        [
+          "i",
+          "npanel"
+        ],
+        [
+          "version",
+          "1.0.0"
+        ],
+        [
+          "c",
+          "stable"
+        ],
+        [
+          "f",
+          "relaykit"
+        ],
+        [
+          "f",
+          "docker-compose"
+        ]
+      ],
+      "content": "{\"notes\":\"initial nostr release — migrated from bundled preset npanel\",\"files\":{\"docker-compose.yml\":\"# Traefik → npanel-caddy:8080.\\n# npanel-caddy serves NIP-05 at /.well-known/nostr.json and proxies everything else to nsite-gateway with canonical Host rewrite.\\nservices:\\n  nsite-gateway:\\n    image: ghcr.io/hzrd149/nsite-gateway:master\\n    restart: unless-stopped\\n    environment:\\n      PUBLIC_DOMAIN: ${NSITE_ROUTER_HOST}\\n      CACHE_PATH: /cache/nsite.kv\\n      NOSTR_RELAYS: ${NOSTR_RELAYS}\\n      LOOKUP_RELAYS: ${LOOKUP_RELAYS}\\n      BLOSSOM_SERVERS: ${BLOSSOM_SERVERS}\\n    volumes:\\n      - nsite_gateway_cache_{{DEPLOY_SUFFIX}}:/cache\\n    expose:\\n      - \\\"3000\\\"\\n    networks:\\n      internal:\\n        aliases:\\n          - nsite-gateway-{{DEPLOY_SUFFIX}}\\n\\n  npanel-nip05:\\n    image: python:3.12-alpine\\n    restart: unless-stopped\\n    environment:\\n      NPANEL_NIP05_USERS: ${NPANEL_NIP05_USERS}\\n    entrypoint: [\\\"/bin/sh\\\", \\\"-c\\\"]\\n    command:\\n      - |\\n        mkdir -p /srv/.well-known &&\\n        exec python - <<'PY'\\n        import json\\n        import os\\n        import re\\n        import http.server\\n        import socketserver\\n\\n        raw = os.environ.get(\\\"NPANEL_NIP05_USERS\\\", \\\"\\\")\\n        tokens = [part.strip() for part in raw.replace(\\\"\\\\n\\\", \\\",\\\").split(\\\",\\\") if part.strip()]\\n        names = {}\\n        for token in tokens:\\n          if \\\"=\\\" not in token:\\n            raise SystemExit(f\\\"Invalid NPANEL_NIP05_USERS token: {token} (expected name=hex)\\\")\\n          name, pubkey = token.split(\\\"=\\\", 1)\\n          name = name.strip().lower()\\n          pubkey = pubkey.strip().lower()\\n          if not re.fullmatch(r\\\"[a-z0-9_]+\\\", name):\\n            raise SystemExit(f\\\"Invalid NIP-05 username: {name}\\\")\\n          if not re.fullmatch(r\\\"[0-9a-f]{64}\\\", pubkey):\\n            raise SystemExit(f\\\"Invalid NIP-05 pubkey for {name}: expected 64-char hex\\\")\\n          names[name] = pubkey\\n        with open(\\\"/srv/.well-known/nostr.json\\\", \\\"w\\\", encoding=\\\"utf-8\\\") as f:\\n          json.dump({\\\"names\\\": names}, f, separators=(\\\",\\\", \\\":\\\"))\\n\\n        class Handler(http.server.SimpleHTTPRequestHandler):\\n          def __init__(self, *args, **kwargs):\\n            super().__init__(*args, directory=\\\"/srv\\\", **kwargs)\\n          def end_headers(self):\\n            self.send_header(\\\"Access-Control-Allow-Origin\\\", \\\"*\\\")\\n            self.send_header(\\\"Access-Control-Allow-Methods\\\", \\\"GET, POST, OPTIONS\\\")\\n            self.send_header(\\\"Access-Control-Allow-Headers\\\", \\\"Content-Type\\\")\\n            super().end_headers()\\n\\n        with socketserver.TCPServer((\\\"\\\", 8090), Handler) as httpd:\\n          httpd.serve_forever()\\n        PY\\n    expose:\\n      - \\\"8090\\\"\\n    networks:\\n      internal:\\n        aliases:\\n          - npanel-nip05-{{DEPLOY_SUFFIX}}\\n\\n  npanel-caddy:\\n    image: caddy:alpine\\n    restart: unless-stopped\\n    environment:\\n      CANONICAL_HOST: ${NSITE_DOMAIN}\\n    entrypoint: [\\\"/bin/sh\\\", \\\"-c\\\"]\\n    command:\\n      - |\\n        printf ':8080 {\\\\n  @nip05 path /.well-known/nostr.json\\\\n  handle @nip05 {\\\\n    reverse_proxy http://npanel-nip05-{{DEPLOY_SUFFIX}}:8090\\\\n  }\\\\n  @assets path *.js *.mjs *.css *.map *.woff *.woff2 *.ttf *.otf *.png *.jpg *.jpeg *.gif *.svg *.webp *.avif *.ico\\\\n  handle @assets {\\\\n    reverse_proxy http://nsite-gateway-{{DEPLOY_SUFFIX}}:3000 {\\\\n      header_up Host %s\\\\n      header_down Cache-Control \\\"public, max-age=31536000, immutable\\\"\\\\n    }\\\\n  }\\\\n  handle {\\\\n    reverse_proxy http://nsite-gateway-{{DEPLOY_SUFFIX}}:3000 {\\\\n      header_up Host %s\\\\n      header_down Cache-Control \\\"no-cache\\\"\\\\n    }\\\\n  }\\\\n}\\\\n' \\\"$$CANONICAL_HOST\\\" \\\"$$CANONICAL_HOST\\\" > /tmp/Caddyfile && exec caddy run --config /tmp/Caddyfile\\n    expose:\\n      - \\\"8080\\\"\\n    depends_on:\\n      - nsite-gateway\\n      - npanel-nip05\\n    networks:\\n      - dokploy-network\\n      - internal\\n\\nvolumes:\\n  nsite_gateway_cache_{{DEPLOY_SUFFIX}}:\\n\\n# nsite-gateway / npanel-nip05 live only on a private per-deployment network so their compose service-name\\n# aliases (e.g. \\\"nsite-gateway\\\") can't collide with other nsite/npanel deployments on the shared dokploy-network\\n# (which caused Caddy to round-robin to a stale gateway). Only caddy joins dokploy-network for Traefik.\\n# Caddy is on both networks, so it must target the per-deployment aliases: a bare \\\"nsite-gateway\\\" resolves\\n# to whichever deployment holds that alias on dokploy-network, not necessarily this deployment's gateway.\\nnetworks:\\n  dokploy-network:\\n    external: true\\n  internal:\\n    driver: bridge\\n\"},\"config\":[{\"id\":\"NSITE_PARENT_DOMAIN\",\"name\":\"Site domain\",\"type\":\"string\",\"required\":true,\"description\":\"Per deployment — whatever comes after the long site label in the URL. Examples: relayk.it for one gateway, testsub.example.com for another. RelayKit builds the full host as <npub or base36+d>.<this>. Not a global setting: each nPanel service picks its own.\",\"placeholder\":\"relayk.it or testsub.example.com\"},{\"id\":\"NSITE_SITE_NPUB\",\"name\":\"Publishing key\",\"type\":\"string\",\"required\":true,\"description\":\"Hex pubkey (64 hex chars) or npub1… for the account that signs manifests in Shakespeare. Same account for all sites under that key; each site is distinguished by the site id below.\",\"placeholder\":\"npub1… or hex\"},{\"id\":\"NSITE_SITE_D\",\"name\":\"Site id (d tag)\",\"type\":\"string\",\"required\":false,\"description\":\"Named site identifier for kind 35128 (Shakespeare). Leave empty only if you publish a root manifest (kind 15128). Must match NIP-5A: 1–13 chars [a-z0-9-], must not end with -.\",\"placeholder\":\"myblog — empty for root-only 15128\"},{\"id\":\"NSITE_VISITOR_HOST\",\"name\":\"Public hostname (optional)\",\"type\":\"string\",\"required\":false,\"description\":\"What visitors type and DNS should point at (e.g. relayk.it). Leave empty to use only the long NIP-5A hostname. RelayKit registers routing and TLS for this host when you deploy or Save + Redeploy.\",\"placeholder\":\"empty = use computed NIP-5A host\"},{\"id\":\"NPANEL_NIP05_USERS\",\"name\":\"NIP-05 users\",\"type\":\"string\",\"required\":false,\"description\":\"Comma or newline separated name=npub|hex mappings (e.g. sam=npub1...,alex=hex...).\",\"placeholder\":\"sam=npub1...\"},{\"id\":\"NOSTR_RELAYS\",\"name\":\"Event / manifest relays\",\"type\":\"string\",\"required\":false,\"description\":\"Comma-separated wss:// URLs used to load events and sync manifests. 2-5 is plenty: the relays you publish your manifest to plus 1-2 ecosystem defaults (nsite.run, purplepag.es). More relays = slower scans on every gateway cold start.\",\"placeholder\":\"wss://…\"},{\"id\":\"LOOKUP_RELAYS\",\"name\":\"Discovery relays\",\"type\":\"string\",\"required\":false,\"description\":\"Comma-separated wss:// URLs used to find routing and Blossom hints for a pubkey. Profile-hint relays like purplepag.es cover most cases; 1-3 is enough.\",\"placeholder\":\"wss://…\"},{\"id\":\"BLOSSOM_SERVERS\",\"name\":\"Blob mirror URLs\",\"type\":\"string\",\"required\":false,\"description\":\"Comma-separated https:// Blossom bases when the manifest does not list servers.\",\"placeholder\":\"https://…\"}],\"internalPort\":8080,\"serviceName\":\"npanel-caddy\",\"domainConfigKey\":\"NSITE_ROUTER_HOST\"}"
+    },
+    "listing": {
+      "kind": 32267,
+      "tags": [
+        [
+          "d",
+          "npanel"
+        ],
+        [
+          "name",
+          "nPanel"
+        ],
+        [
+          "f",
+          "relaykit"
+        ],
+        [
+          "f",
+          "docker-compose"
+        ],
+        [
+          "summary",
+          "nPanel: nsite gateway + built-in NIP-05 names on the same domain."
+        ],
+        [
+          "emoji",
+          "◈"
+        ],
+        [
+          "t",
+          "npanel"
+        ],
+        [
+          "repository",
+          "https://github.com/hzrd149/nsite-gateway"
+        ]
+      ],
+      "content": "nPanel: nsite gateway + built-in NIP-05 names on the same domain."
+    }
+  },
+  {
+    "preset": "stirfry",
+    "release": {
+      "kind": 30063,
+      "tags": [
+        [
+          "d",
+          "stirfry@1.0.0"
+        ],
+        [
+          "i",
+          "stirfry"
+        ],
+        [
+          "version",
+          "1.0.0"
+        ],
+        [
+          "c",
+          "stable"
+        ],
+        [
+          "f",
+          "relaykit"
+        ],
+        [
+          "f",
+          "docker-compose"
+        ]
+      ],
+      "content": "{\"notes\":\"initial nostr release — migrated from bundled preset stirfry\",\"files\":{\"docker-compose.yml\":\"# Routing is configured via Dokploy's Domains API (domain.create), not Traefik labels in this file.\\n# Service must be on dokploy-network so Traefik can reach it (Dokploy requirement).\\n# Use {{DEPLOY_SUFFIX}} in volume names so each deployment gets its own volume (replaced at deploy time).\\nservices:\\n  strfry:\\n    image: ghcr.io/hoytech/strfry:latest\\n    restart: unless-stopped\\n    volumes:\\n      - strfry_data_{{DEPLOY_SUFFIX}}:/app/strfry-db\\n    entrypoint: [\\\"/bin/sh\\\", \\\"-c\\\"]\\n    command:\\n      - |\\n        cat > /app/strfry.conf <<EOF\\n        db = \\\"/app/strfry-db\\\"\\n        relay {\\n          bind = \\\"0.0.0.0\\\"\\n          port = 7777\\n          nofiles = 0\\n        }\\n        EOF\\n        /app/strfry relay\\n    expose:\\n      - \\\"7777\\\"\\n    networks:\\n      - dokploy-network\\n\\nvolumes:\\n  strfry_data_{{DEPLOY_SUFFIX}}:\\n\\nnetworks:\\n  dokploy-network:\\n    external: true\\n\\n\",\"strfry.conf\":\"##\\n## strfry config\\n##\\n\\n# Directory that contains the strfry LMDB database\\ndb = \\\"/app/strfry-db\\\"\\n\\nrelay {\\n    # Interface to listen on. Use 0.0.0.0 to listen on all interfaces\\n    bind = \\\"0.0.0.0\\\"\\n\\n    # Port to open for the nostr websocket protocol\\n    port = 7777\\n\\n    # Set OS-limit on maximum number of open files/sockets (if 0, don't attempt to set)\\n    nofiles = 0\\n}\\n\\n\"},\"config\":[{\"id\":\"RELAY_HOST\",\"name\":\"Relay Domain\",\"type\":\"string\",\"required\":true,\"description\":\"The domain name for your Nostr relay (e.g., relay.example.com)\",\"placeholder\":\"relay.example.com\"}],\"internalPort\":7777,\"serviceName\":\"strfry\"}"
+    },
+    "listing": {
+      "kind": 32267,
+      "tags": [
+        [
+          "d",
+          "stirfry"
+        ],
+        [
+          "name",
+          "Strfry"
+        ],
+        [
+          "f",
+          "relaykit"
+        ],
+        [
+          "f",
+          "docker-compose"
+        ],
+        [
+          "summary",
+          "A high-performance Nostr relay written in C++"
+        ],
+        [
+          "emoji",
+          "⚡"
+        ],
+        [
+          "t",
+          "relay"
+        ],
+        [
+          "repository",
+          "https://github.com/hoytech/strfry"
+        ]
+      ],
+      "content": "A high-performance Nostr relay written in C++"
+    }
+  }
+]

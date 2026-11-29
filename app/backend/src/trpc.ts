@@ -1,5 +1,6 @@
 import { initTRPC, TRPCError } from '@trpc/server'
 import { z } from 'zod'
+import { nip19 } from 'nostr-tools'
 import dns from 'dns/promises'
 import fs from 'fs/promises'
 import path from 'path'
@@ -43,7 +44,7 @@ import { RELAYKIT_UPDATE_CHANNELS, type RelaykitUpdateChannel } from './constant
 import { isNpanelType } from '../../shared/serviceType'
 import { applyNsiteHostnameToEnv, finalizeNsiteRouterEnv, normalizeNpanelNip05UsersEnv, normalizeVisitorHost, NPANEL_NIP05_USERS_ENV_KEY } from '../../shared/nsite'
 import { createServerInsightsCollector, trimInsightPointsToWindow, type ServiceInsightsResponse } from '../../shared/insights'
-import { checkForUpdate, getNostrCatalog, getReleaseEventById, getReleasesFor, resolveCatalogPreset, type PresetUpdate } from './presetNostr'
+import { checkForUpdate, getNostrCatalog, getReleaseEventById, getReleaseVersionsByAuthor, getReleasesFor, resolveCatalogPreset, type PresetUpdate } from './presetNostr'
 import { fetchNip65Relays } from './nostr'
 import { PRESET_ENV_KEYS, comparePresetVersions, parsePresetFields, parsePresetMetadata, parseReleaseEvent, resolvePreset, type BundledPresetMigration, type PresetField, type PresetMetadata, type PresetUpdateDiff, type ResolvedPreset } from '../../shared/preset-events'
 
@@ -307,7 +308,14 @@ const syncServiceDomains = async (
   const wanted = new Map<string, DomainField>()
   for (const field of domainFieldsFor(preset, envVars)) {
     const host = String(field.host || '').trim().toLowerCase()
-    if (host && field.serviceName) wanted.set(host, field)
+    if (!host) continue
+    if (!field.serviceName) {
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message: `preset "${preset.id}" sets ${field.configKey}=${host} but has no serviceName — Traefik has no container to route to. Fix the preset (or republish its release) with serviceName.`,
+      })
+    }
+    wanted.set(host, field)
   }
   if (wanted.size === 0) return
 
@@ -1238,7 +1246,14 @@ export const appRouter = router({
             blacklistedKinds: parseCsvList(envVars.BLACKLISTED_KINDS),
             requireNip42: (envVars.REQUIRE_NIP42 || '').toLowerCase() === 'true',
             presetNostr: !!(envVars[PRESET_ENV_KEYS.pubkey] && envVars[PRESET_ENV_KEYS.eventId]),
-            presetVersion: envVars[PRESET_ENV_KEYS.version] || null,
+            presetSource: (envVars[PRESET_ENV_KEYS.pubkey] && envVars[PRESET_ENV_KEYS.eventId])
+              ? {
+                  publisherNpub: nip19.npubEncode(envVars[PRESET_ENV_KEYS.pubkey]),
+                  appId: presetData.id,
+                  eventId: envVars[PRESET_ENV_KEYS.eventId],
+                  version: envVars[PRESET_ENV_KEYS.version] || null,
+                }
+              : null,
             nsiteSiteNpub: envVars.NSITE_SITE_NPUB || undefined,
             nsiteRelays: envVars.NOSTR_RELAYS || undefined,
             nsiteParentDomain: envVars.NSITE_PARENT_DOMAIN || undefined,
@@ -1920,6 +1935,13 @@ export const appRouter = router({
       }
     }),
 
+  /** Every release version per appId for one publisher — migrate page picks free versions from it. */
+  presetReleasesByAuthor: protectedProcedure
+    .input(z.object({ pubkey: z.string() }))
+    .query(async ({ input }): Promise<{ versionsByAppId: Record<string, string[]> }> => {
+      return { versionsByAppId: await getReleaseVersionsByAuthor(input.pubkey) }
+    }),
+
   /** Update check per deployed service (nostr-installed only; null = not nostr-installed). */
   checkPresetUpdates: protectedProcedure
     .input(z.object({ composeIds: z.array(z.string()) }))
@@ -1969,9 +1991,12 @@ export const appRouter = router({
       if (!info) {
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'Update release is no longer available from the catalog relays.' })
       }
+      // Render the template exactly as updatePreset will deploy it (same deploy suffix), so
+      // the diff shows only real changes instead of {{DEPLOY_SUFFIX}} placeholder noise.
+      const rendered = await renderComposeTemplateForUpdate(info.payload.files['docker-compose.yml'], compose.composeFile)
       return {
         current: typeof compose.composeFile === 'string' ? compose.composeFile : '',
-        next: info.payload.files['docker-compose.yml'],
+        next: rendered ?? info.payload.files['docker-compose.yml'],
         newVersion: info.version,
         notes: info.payload.notes,
       }
@@ -2125,7 +2150,7 @@ export const appRouter = router({
           const meta = parsePresetMetadata(JSON.parse(await fs.readFile(path.join(PRESETS_DIR, dir, 'metadata.json'), 'utf-8')))
           if (!meta) continue
           const requiredConfig = meta.requiredConfig
-          if (!meta.id || !meta.label || !meta.internalPort) continue
+          if (!meta.id || !meta.label || !meta.internalPort || !meta.serviceName) continue
           const compose = await fs.readFile(path.join(PRESETS_DIR, dir, 'docker-compose.yml'), 'utf-8')
           const extraFiles: Record<string, string> = {}
           for (const file of await fs.readdir(path.join(PRESETS_DIR, dir))) {
@@ -2144,8 +2169,10 @@ export const appRouter = router({
             compose,
             extraFiles,
             internalPort: meta.internalPort,
-            serviceName: meta.serviceName ?? null,
+            serviceName: meta.serviceName,
             requiredConfig,
+            domainConfigKey: meta.domainConfigKey ?? null,
+            extraDomains: meta.extraDomains ?? [],
           })
         } catch {
           // skip dirs without a complete preset

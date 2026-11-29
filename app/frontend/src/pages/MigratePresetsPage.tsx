@@ -4,7 +4,9 @@ import { IconCheck } from '@tabler/icons-react';
 import { RubixLoader, RubixLoaderColor } from '@samthomson/rubix-loader';
 import { toast } from 'sonner';
 import { trpc } from '../trpc';
+import { checkNostrExtension, getNostrPublicKey } from '../lib/nostr';
 import { CopyControl } from '../components/CopyControl';
+import { BundledPresetPublish } from '../components/BundledPresetPublish';
 import type { BundledPresetMigration, CatalogEntry } from '../../../shared/preset-events';
 
 const copy = (text: string) => {
@@ -43,6 +45,10 @@ const PresetFields = ({ preset }: { preset: BundledPresetMigration }) => (
     <FieldRow label="version" value={preset.version} />
     <FieldRow label="service name" value={preset.serviceName} />
     <FieldRow label="port" value={String(preset.internalPort)} />
+    <FieldRow label="domain env" value={preset.domainConfigKey} />
+    {preset.extraDomains.map((d) => (
+      <FieldRow key={d.configKey} label="extra host" value={`${d.configKey} → ${d.serviceName}:${d.internalPort}`} />
+    ))}
     <Group justify="space-between" gap="sm" wrap="nowrap" w="100%">
       <Text size="xs" c="dimmed" style={{ width: 90, flexShrink: 0 }}>compose</Text>
       <CopyControl text={preset.compose} onCopy={copy} />
@@ -82,23 +88,46 @@ const PresetFields = ({ preset }: { preset: BundledPresetMigration }) => (
 export const MigratePresetsPage = () => {
   const [presets, setPresets] = useState<BundledPresetMigration[] | null>(null);
   const [catalog, setCatalog] = useState<CatalogEntry[]>([]);
+  const [catalogRelays, setCatalogRelays] = useState<string[]>([]);
+  const [publishedIds, setPublishedIds] = useState<string[]>([]);
+  const [versionsByAppId, setVersionsByAppId] = useState<Record<string, string[]> | null>(null);
+  const [versionsError, setVersionsError] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  /** One pubkey read + one query for ALL published versions — panels derive their free version from this. */
+  const loadVersions = async () => {
+    if (!(await checkNostrExtension())) {
+      setVersionsError(true);
+      return;
+    }
+    try {
+      const pk = await getNostrPublicKey();
+      const { versionsByAppId: versions } = await trpc.presetReleasesByAuthor.query({ pubkey: pk });
+      setVersionsByAppId(versions);
+      setVersionsError(false);
+    } catch {
+      setVersionsError(true);
+    }
+  };
 
   useEffect(() => {
     const load = async () => {
       try {
-        const [bundled, catalogResult] = await Promise.all([
+        const [bundled, catalogResult, settings] = await Promise.all([
           trpc.bundledPresetMigration.query(),
           trpc.presetCatalog.query({ refresh: true }).catch(() => null),
+          trpc.getCatalogSettings.query().catch(() => null),
         ]);
         setPresets(bundled);
         setCatalog(catalogResult?.presets ?? []);
+        setCatalogRelays(settings ? [...new Set([...settings.defaultRelays, ...settings.localRelays])] : []);
         setError(null);
       } catch (e: unknown) {
         setError(e instanceof Error ? e.message : String(e));
       }
     };
     void load();
+    void loadVersions();
   }, []);
 
   if (error) return <Text c="red" size="sm">{error}</Text>;
@@ -111,7 +140,19 @@ export const MigratePresetsPage = () => {
     );
   }
 
-  const migratedCount = presets.filter((p) => isMigrated(p, catalog)).length;
+  const migratedCount = presets.filter((p) => isMigrated(p, catalog) || publishedIds.includes(p.id)).length;
+
+  const handlePublished = async (id: string) => {
+    setPublishedIds((prev) => [...prev, id]);
+    try {
+      const refreshed = await trpc.presetCatalog.query({ refresh: true });
+      setCatalog(refreshed.presets);
+    } catch (e: unknown) {
+      toast.error(`catalog refresh failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    // re-pick free versions so a second click publishes the next one up
+    await loadVersions();
+  };
 
   return (
     <Stack gap="md">
@@ -120,7 +161,7 @@ export const MigratePresetsPage = () => {
           {migratedCount} / {presets.length} migrated
         </Badge>
         <Text size="sm" c="dimmed">
-          temp worksheet: copy a preset's fields into the create page, publish — green means it's on nostr already.
+          temp worksheet: publish a preset straight from its pre-made events (or copy fields into create) — green means it's on nostr already.
           once all are green, delete the bundled dirs from app/presets/.
         </Text>
       </Group>
@@ -128,7 +169,7 @@ export const MigratePresetsPage = () => {
         <Tabs.List style={{ borderRight: '1px solid var(--mantine-color-dark-4)', minWidth: 170 }}>
           <Stack gap={2} w="100%">
             {presets.map((preset) => {
-              const migrated = isMigrated(preset, catalog);
+              const migrated = isMigrated(preset, catalog) || publishedIds.includes(preset.id);
               return (
                 <Tabs.Tab
                   key={preset.id}
@@ -160,7 +201,7 @@ export const MigratePresetsPage = () => {
           </Stack>
         </Tabs.List>
         {presets.map((preset) => {
-          const migrated = isMigrated(preset, catalog);
+          const migrated = isMigrated(preset, catalog) || publishedIds.includes(preset.id);
           return (
             <Tabs.Panel key={preset.id} value={preset.id} w="100%" style={{ minWidth: 0, flex: 1 }}>
               <Paper withBorder p="md" style={migrated ? { borderColor: 'var(--mantine-color-green-6)', background: 'rgba(37, 170, 96, 0.06)' } : undefined}>
@@ -176,6 +217,13 @@ export const MigratePresetsPage = () => {
                     </Group>
                   </Group>
                   <PresetFields preset={preset} />
+                  <BundledPresetPublish
+                    preset={preset}
+                    catalogRelays={catalogRelays}
+                    existingVersions={versionsByAppId === null ? null : versionsByAppId[preset.id] ?? []}
+                    versionsError={versionsError}
+                    onPublished={() => void handlePublished(preset.id)}
+                  />
                 </Stack>
               </Paper>
             </Tabs.Panel>
