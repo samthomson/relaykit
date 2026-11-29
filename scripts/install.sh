@@ -11,6 +11,23 @@ if [ ! -f docker-compose.yml ]; then
   exit 1
 fi
 
+# Preflight: the stack runs on docker compose — install it via the official convenience
+# script when missing, fail loudly only if that's not possible.
+ensure_docker() {
+  command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1 && return 0
+  echo "docker (with compose) not found — installing via https://get.docker.com ..."
+  if [ "$(id -u)" -eq 0 ]; then
+    curl -fsSL https://get.docker.com | sh
+  elif command -v sudo >/dev/null 2>&1; then
+    curl -fsSL https://get.docker.com | sudo sh
+  else
+    echo "Error: docker is missing and neither root nor sudo is available." >&2
+    return 1
+  fi
+  command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1
+}
+ensure_docker || { echo "Error: docker install failed — install it manually and re-run: curl -fsSL https://get.docker.com | sh"; exit 1; }
+
 # Read an existing .env value (for re-runs / defaults)
 env_val() { [ -f .env ] && grep -E "^$1=" .env | head -1 | cut -d= -f2- || true; }
 

@@ -124,7 +124,7 @@ Run these commands from the project directory (the folder containing `docker-com
 
 Then https://your-domain works in the browser and routes to the relay.
 
-**Prod install (on your own server):** point your domain's A record at the server, then from the repo root run:
+**Prod install (on your own server):** point your domain's A record at the server, then from the repo root run `./scripts/install.sh` — it installs Docker (with compose) via [get.docker.com](https://get.docker.com) if the server doesn't have it:
 
 ```bash
 ./scripts/install.sh

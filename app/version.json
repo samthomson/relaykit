@@ -1,5 +1,5 @@
 {
-  "version": "0.3.8",
+  "version": "0.3.9",
   "dokployVersion": "0.31.0",
-  "notes": "ssecurity updates across relaykit's core — updated underlying node and dokploy deps."
+  "notes": "the installer now sets up docker for you on fresh servers — a clean ubuntu box can go straight to ./scripts/install.sh."
 }

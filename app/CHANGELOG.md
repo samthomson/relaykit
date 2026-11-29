@@ -1,5 +1,8 @@
 # changelog
 
+## 0.3.9 — 2026-11-29
+the installer now sets up docker for you on fresh servers — a clean ubuntu box can go straight to ./scripts/install.sh.
+
 ## 0.3.8 — 2026-11-11
 security updates across relaykit's core — updated underlying node and dokploy deps.
 
