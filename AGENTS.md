@@ -1,7 +1,10 @@
 # Relaykit-proto – Cursor rules
 
 # TOP PRIORITY: GIT (NON-NEGOTIABLE)
-- **NEVER run `git commit` or `git push`.** Not even when asked to "get this into prod" or when a commit seems like the obvious next step. Stage changes at most; the user always commits and pushes themselves.
+
+# TOP PRIORITY: ONE-COMMAND INSTALLER (NON-NEGOTIABLE)
+- **`scripts/install.sh` must be fully self-sufficient.** Every prerequisite — docker (via get.docker.com), the dokploy-network, anything else a fresh server lacks — is created *inside* the script, idempotently.
+- **Never tell a user to run preparatory commands before the installer.** If the script fails on a fresh box, the fix goes into the script (and is verified against a fresh-server simulation), not into manual instructions.
 
 # TOP PRIORITY: RESPONSE LENGTH (NON-NEGOTIABLE)
 - Answer in ONE sentence unless absolutely unavoidable; the ideal answer to "how do I run X" is the single command.

@@ -65,6 +65,11 @@ DEPLOY_PATH="$(env_val DEPLOY_PATH)"
 } > .env
 echo "✓ wrote .env (owner=$OWNER_NPUB, domain=$RELAYKIT_HOST)"
 
+# dokploy-network is declared external in the compose file (it's the shared network the
+# stack's services and dokploy deployments attach to) — nothing creates it on a fresh
+# server, and compose validates external networks before starting anything.
+docker network inspect dokploy-network >/dev/null 2>&1 || docker network create dokploy-network
+
 echo "Starting RelayKit (prod)..."
 docker compose --profile prod up -d
 
