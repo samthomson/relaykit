@@ -89,10 +89,14 @@ echo "✓ wrote .env (owner=$OWNER_NPUB, domain=$RELAYKIT_HOST)"
 docker network inspect dokploy-network >/dev/null 2>&1 || docker network create dokploy-network
 
 echo "Starting RelayKit (prod)..."
-docker compose --profile prod up -d
-
 echo "Waiting for Dokploy..."
 until curl -sf http://localhost:3020/ > /dev/null 2>&1; do sleep 2; done
+
+# Traefik starts before dokploy has written traefik.yml and cannot hot-reload entrypoints,
+# so on a fresh install it runs with defaults (port 80 only, no providers). Restart it now
+# that the config exists.
+docker compose --profile prod restart dokploy-traefik-prod
+echo "✓ Dokploy is up; traefik reloaded"
 
 # Sync the owner npub into the running instance (makes re-runs able to change the owner)
 docker compose exec -T relaykit-prod sh -lc "mkdir -p /app/.relaykit && printf '%s' '$OWNER_NPUB' > /app/.relaykit/owner-npub"

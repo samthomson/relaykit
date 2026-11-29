@@ -159,8 +159,11 @@ services:
       - relaykit_data:/app/.relaykit
       - /var/run/docker.sock:/var/run/docker.sock:ro
     networks:
+      # dokploy-network: dokploy's traefik config pins its docker provider to this network
+      # (providers.docker.network) — label-bearing services must be on it to be routed.
       - default
       - relaykit-network
+      - dokploy-network
     labels:
       - "traefik.enable=true"
       # Primary host router: real Let's Encrypt cert for the instance domain (set RELAYKIT_HOST in .env)
