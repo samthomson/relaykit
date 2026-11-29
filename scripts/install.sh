@@ -28,6 +28,21 @@ ensure_docker() {
 }
 ensure_docker || { echo "Error: docker install failed — install it manually and re-run: curl -fsSL https://get.docker.com | sh"; exit 1; }
 
+# Small servers (the stack runs dokploy + postgres + traefik alongside relaykit) need
+# headroom: create 2G swap when RAM < 2G and there's none yet — dokploy on a swapless
+# 1G box starves and stops answering mid-install.
+if [ "$(id -u)" -eq 0 ] && [ "$(free -m | awk '/^Mem:/ {print $2}')" -lt 2048 ] && [ "$(free -m | awk '/^Swap:/ {print $2}')" -lt 1024 ]; then
+  if [ ! -f /swapfile ]; then
+    if fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile >/dev/null && swapon /swapfile; then
+      grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+      echo "✓ created 2G swap (small server)"
+    else
+      rm -f /swapfile
+      echo "Warning: could not create swap — a 1G server may be too small for the stack." >&2
+    fi
+  fi
+fi
+
 # Read an existing .env value (for re-runs / defaults)
 env_val() { [ -f .env ] && grep -E "^$1=" .env | head -1 | cut -d= -f2- || true; }
 
