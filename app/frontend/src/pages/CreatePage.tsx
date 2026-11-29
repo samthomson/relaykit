@@ -131,6 +131,7 @@ const prefillFrom = async (eventId: string) => {
         .filter(([file]) => file !== 'docker-compose.yml')
         .map(([name, content]) => ({ name, content })),
     );
+    setVersion(bumpPatch(release.version));
     toast.success(`loaded ${catalogPreset.id} v${release.version} — publishing creates v${bumpPatch(release.version)}`);
   } catch (e: unknown) {
     toast.error(`prefill failed: ${e instanceof Error ? e.message : String(e)}`);
@@ -289,6 +290,17 @@ const prefillFrom = async (eventId: string) => {
                 style={{ width: 180 }}
               />
             </Group>
+          </div>
+          <div>
+            <Text size="sm" fw={500}>icon</Text>
+            <Text size="xs" c="dimmed" mb={6}>an image is preferred — upload one or paste a url; an emoji glyph is the fallback</Text>
+            <Stack gap="xs">
+              <Group wrap="nowrap" gap="xs">
+                <Button variant="outline" color="relaykit" size="xs" style={{ height: 30 }} rightSection={<IconExternalLink size={12} />} onClick={openUpload}>upload image</Button>
+                <TextInput size="xs" styles={{ input: { height: 30 } }} placeholder="…or paste an https url" value={iconUrl} onChange={(e) => setIconUrl(e.currentTarget.value)} style={{ flex: 1 }} />
+              </Group>
+              <TextInput label="emoji fallback" placeholder="⚡" value={emoji} onChange={(e) => setEmoji(e.currentTarget.value)} w={120} />
+            </Stack>
           </div>
           <TextInput
             label="summary"
