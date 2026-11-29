@@ -64,8 +64,10 @@ ask RELAYKIT_HOST "Instance domain (e.g. rkit.example.com)" "$(env_val RELAYKIT_
 case "$OWNER_NPUB" in npub1*) ;; *) echo "Error: OWNER_NPUB must start with npub1"; exit 1;; esac
 [ -n "$RELAYKIT_HOST" ] || { echo "Error: instance domain is required"; exit 1; }
 
-# Reuse existing secrets or generate new ones
+# Reuse existing secrets or generate new ones. ADMIN_PASSWORD persists in .env so re-runs
+# sign in with the same credentials the account was created with.
 JWT_SECRET="$(env_val JWT_SECRET)"; [ -n "$JWT_SECRET" ] && [ "$JWT_SECRET" != "your-secret-here" ] || JWT_SECRET="$(openssl rand -base64 32)"
+ADMIN_PASSWORD="${ADMIN_PASSWORD:-$(env_val ADMIN_PASSWORD)}"
 ADMIN_PASSWORD="${ADMIN_PASSWORD:-$(openssl rand -base64 18)}"
 DEPLOY_HOST="$(env_val DEPLOY_HOST)"
 DEPLOY_PATH="$(env_val DEPLOY_PATH)"
@@ -75,6 +77,7 @@ DEPLOY_PATH="$(env_val DEPLOY_PATH)"
   echo "JWT_SECRET=$JWT_SECRET"
   echo "RELAYKIT_HOST=$RELAYKIT_HOST"
   echo "OWNER_NPUB=$OWNER_NPUB"
+  echo "ADMIN_PASSWORD=$ADMIN_PASSWORD"
   [ -n "$DEPLOY_HOST" ] && echo "DEPLOY_HOST=$DEPLOY_HOST"
   [ -n "$DEPLOY_PATH" ] && echo "DEPLOY_PATH=$DEPLOY_PATH"
 } > .env

@@ -22,14 +22,20 @@ const main = async () => {
     console.error('Missing required environment variables (SYSTEM_EMAIL, SYSTEM_PASSWORD, OWNER_NPUB)')
     process.exit(1)
   }
-  // Sign in as the system account and keep the session cookie. better-auth's CSRF check
-  // requires a same-origin Origin header — browsers send it automatically, node doesn't.
+  // Sign in as the system account; on a fresh install it doesn't exist yet, so register
+  // it first. better-auth's CSRF check requires a same-origin Origin header — browsers
+  // send it automatically, node doesn't.
   const origin = DOKPLOY_URL
-  const signInRes = await fetch(`${DOKPLOY_URL}/api/auth/sign-in/email`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Origin: origin },
-    body: JSON.stringify({ email, password }),
-  })
+  const authHeaders = { 'Content-Type': 'application/json', Origin: origin }
+  const creds = JSON.stringify({ email, password, name: 'System', lastName: 'User' })
+  let signInRes = await fetch(`${DOKPLOY_URL}/api/auth/sign-in/email`, { method: 'POST', headers: authHeaders, body: JSON.stringify({ email, password }) })
+  if (signInRes.status === 401) {
+    const registerRes = await fetch(`${DOKPLOY_URL}/api/auth/sign-up/email`, { method: 'POST', headers: authHeaders, body: creds })
+    if (!registerRes.ok) {
+      throw new Error(`registration failed: HTTP ${registerRes.status} ${(await registerRes.text()).slice(0, 200)}`)
+    }
+    signInRes = await fetch(`${DOKPLOY_URL}/api/auth/sign-in/email`, { method: 'POST', headers: authHeaders, body: JSON.stringify({ email, password }) })
+  }
   if (!signInRes.ok) {
     throw new Error(`sign-in failed: HTTP ${signInRes.status} ${(await signInRes.text()).slice(0, 200)}`)
   }
