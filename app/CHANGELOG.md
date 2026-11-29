@@ -1,6 +1,6 @@
 # changelog
 
-## unreleased
+## 1.0.0 — 2026-11-29
 services can now come from anyone: install presets from the nostr catalog, see update badges with a full diff before applying, and author your own — test-run them on your instance, then publish. settings page holds your key's catalog relays.
 
 ## 0.3.9 — 2026-11-29

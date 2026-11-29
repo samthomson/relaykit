@@ -1,5 +1,5 @@
 {
-  "version": "0.3.9",
+  "version": "1.0.0",
   "dokployVersion": "0.31.0",
-  "notes": "the installer now sets up docker for you on fresh servers — a clean ubuntu box can go straight to ./scripts/install.sh."
+  "notes": "services can now come from anyone: install presets from the nostr catalog, see updates with a full diff before applying, and publish your own from the create page."
 }
