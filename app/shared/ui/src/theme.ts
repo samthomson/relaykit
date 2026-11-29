@@ -1,3 +1,8 @@
+// Styleguide: defaultRadius 0 everywhere (add any offender components below); controls on the
+// same row must share identical sizing (same `size` prop) — never mix control sizes on a line.
+// Button icon affordances: external-link = opens a dialog/modal (the standard, matching `repo ↗`),
+// folder-open = native file picker. Chevron-down = inline dropdown only; "+" = create/add; no "…".
+import type { CSSProperties } from 'react'
 import { createTheme, type MantineColorsTuple, type MantineThemeOverride } from '@mantine/core'
 import { APP_ACCENTS, RELAYKIT_BRAND } from './colors'
 
@@ -25,6 +30,11 @@ export const buildRelaykitTheme = (options: RelaykitThemeOptions = {}): MantineT
       Badge: {
         defaultProps: { radius: 0 },
         styles: { root: { textTransform: 'none' } },
+      },
+      Chip: {
+        defaultProps: { radius: 0 },
+        // standard chip height = --input-height-xs (30px) so chips pair with xs inputs on one row
+        styles: { root: { '--chip-size': '30px' } as CSSProperties },
       },
       Pill: {
         defaultProps: { radius: 0, size: 'md' },

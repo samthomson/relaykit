@@ -1,13 +1,16 @@
 import { initTRPC, TRPCError } from '@trpc/server'
 import { z } from 'zod'
+import { nip19 } from 'nostr-tools'
 import dns from 'dns/promises'
 import fs from 'fs/promises'
 import path from 'path'
 import http from 'http'
 import os from 'os'
 import { createAuthContext, requireAuth, AuthContext } from './auth/middleware'
-import { getBootstrapKey, setBootstrapKey } from './db'
+import { getBootstrapKey, setBootstrapKey, getOwnerNpub } from './db'
+import { getRelaykitSettings, updateRelaykitSettings } from './settings'
 import {
+  DEFAULT_CATALOG_RELAYS,
   DOKPLOY_URL,
   PRESETS_DIR,
   DEFAULT_PROJECT_NAME,
@@ -41,6 +44,9 @@ import { RELAYKIT_UPDATE_CHANNELS, type RelaykitUpdateChannel } from './constant
 import { isNpanelType } from '../../shared/serviceType'
 import { applyNsiteHostnameToEnv, finalizeNsiteRouterEnv, normalizeNpanelNip05UsersEnv, normalizeVisitorHost, NPANEL_NIP05_USERS_ENV_KEY } from '../../shared/nsite'
 import { createServerInsightsCollector, trimInsightPointsToWindow, type ServiceInsightsResponse } from '../../shared/insights'
+import { checkForUpdate, getNostrCatalog, getReleaseEventById, getReleaseVersionsByAuthor, getReleasesFor, resolveCatalogPreset, type PresetUpdate } from './presetNostr'
+import { fetchNip65Relays } from './nostr'
+import { PRESET_ENV_KEYS, comparePresetVersions, parsePresetFields, parsePresetMetadata, parseReleaseEvent, resolvePreset, type BundledPresetMigration, type PresetField, type PresetMetadata, type PresetUpdateDiff, type ResolvedPreset } from '../../shared/preset-events'
 
 const t = initTRPC.context<{ auth: AuthContext | null; noBootstrapKey?: boolean; host?: string }>().create()
 const serverInsightsCollector = createServerInsightsCollector(SERVER_INSIGHTS)
@@ -84,34 +90,6 @@ const parseCsvList = (value: string | undefined): string[] =>
     .map((v) => v.trim())
     .filter(Boolean)
 
-type PresetFieldType = 'string' | 'boolean' | 'domain' | 'npub' | 'relays'
-type PresetField = {
-  id: string
-  name: string
-  type?: PresetFieldType
-  required?: boolean
-  default?: string
-  description?: string
-  placeholder?: string
-  /** for 'domain' fields: suggested subdomain prefix, prefills <subdomain>.<relaykit host> */
-  subdomain?: string
-  /** keep the deploy modal minimal: hide this field there, but keep it in the post-deploy config editor */
-  hideOnDeploy?: boolean
-}
-type PresetMetadata = {
-  id: string
-  label: string
-  description?: string
-  type?: string
-  serviceName?: string
-  internalPort: number
-  domainConfigKey?: string
-  /** additional public domains for sidecar containers (e.g. pulse's bundled ntfy server) */
-  extraDomains?: { configKey: string; serviceName: string; internalPort: number }[]
-  requiredConfig: PresetField[]
-  repo?: string
-  icon?: string
-}
 
 const stringifyEnvVars = (envVars: Record<string, string>): string =>
   Object.entries(envVars)
@@ -171,9 +149,38 @@ const domainFieldsFor = (preset: PresetMetadata, envVars: Record<string, string>
 const isValidPublicHost = (value: string): boolean =>
   /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i.test(value.trim())
 
-const getPresetMetadata = async (presetId: string) => {
-  const metadata = await fs.readFile(path.join(PRESETS_DIR, presetId, 'metadata.json'), 'utf-8')
-  return JSON.parse(metadata) as PresetMetadata
+const readBundledPresetMetadata = async (presetId: string): Promise<PresetMetadata | null> => {
+  try {
+    return parsePresetMetadata(JSON.parse(await fs.readFile(path.join(PRESETS_DIR, presetId, 'metadata.json'), 'utf-8')))
+  } catch {
+    return null
+  }
+}
+const getPresetMetadata = async (
+  presetId: string,
+  envVars?: Record<string, string>,
+): Promise<PresetMetadata & { files?: Record<string, string>; source?: ResolvedPreset['source'] }> => {
+  const customRaw = envVars?.[PRESET_ENV_KEYS.customMeta]
+  if (customRaw) {
+    try {
+      const custom = parsePresetMetadata(JSON.parse(customRaw)) // trusted writer (relaykit itself), still guard-parsed
+      if (custom) return custom
+    } catch {
+      // unreadable custom blob — keep resolving
+    }
+  }
+  const pubkey = envVars?.[PRESET_ENV_KEYS.pubkey]
+  const pinnedEventId = envVars?.[PRESET_ENV_KEYS.eventId]
+  if (pubkey && pinnedEventId) {
+    const resolved = await resolveCatalogPreset({ pubkey, appId: presetId, eventId: pinnedEventId })
+    if (resolved) return resolved
+  }
+  const bundled = await readBundledPresetMetadata(presetId)
+  if (bundled) return bundled
+  const { presets } = await getNostrCatalog()
+  const latest = presets.find((p) => p.id === presetId)
+  if (latest) return latest
+  throw new Error(`No preset found for "${presetId}" — not bundled, not in the catalog`)
 }
 
 const ensureADefaultProjectExistsForServices = async (): Promise<{ projectId: string; environmentId: string }> => {
@@ -202,6 +209,43 @@ const ensureADefaultProjectExistsForServices = async (): Promise<{ projectId: st
     throw new Error(`No environment after project create. Project: ${JSON.stringify(project)}`)
   }
   return { projectId: created.projectId, environmentId }
+}
+
+/** Create a dokploy compose from a rendered template + env vars, register domains, deploy. Shared by every deploy path. */
+const createAndDeployCompose = async (opts: {
+  appId: string
+  composeTemplate: string
+  envVars: Record<string, string>
+  environmentId?: string
+  presetData: PresetMetadata
+}): Promise<string> => {
+  const environmentId = opts.environmentId ?? (await ensureADefaultProjectExistsForServices()).environmentId
+  const envString = stringifyEnvVars(opts.envVars)
+  const uniqueSuffix = Date.now()
+  const composeFile = opts.composeTemplate.replace(/\{\{DEPLOY_SUFFIX\}\}/g, String(uniqueSuffix))
+  const createCompose = await dokployFetch('/api/compose.create', {
+    method: 'POST',
+    body: JSON.stringify({
+      name: `${opts.appId}-${uniqueSuffix}`,
+      description: opts.appId,
+      appName: opts.appId,
+      composeType: 'docker-compose',
+      sourceType: 'raw',
+      composeFile,
+      env: envString,
+      environmentId,
+    })
+  })
+  await dokployFetch('/api/compose.update', {
+    method: 'POST',
+    body: JSON.stringify({ composeId: createCompose.composeId, env: envString, sourceType: 'raw' })
+  })
+  await syncServiceDomains(createCompose.composeId, opts.presetData, opts.envVars, [])
+  await dokployFetch('/api/compose.deploy', {
+    method: 'POST',
+    body: JSON.stringify({ composeId: createCompose.composeId })
+  })
+  return createCompose.composeId
 }
 
 /** Restart Traefik so it retries ACME for hosts in config but missing from acme.json. */
@@ -264,7 +308,14 @@ const syncServiceDomains = async (
   const wanted = new Map<string, DomainField>()
   for (const field of domainFieldsFor(preset, envVars)) {
     const host = String(field.host || '').trim().toLowerCase()
-    if (host && field.serviceName) wanted.set(host, field)
+    if (!host) continue
+    if (!field.serviceName) {
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message: `preset "${preset.id}" sets ${field.configKey}=${host} but has no serviceName — Traefik has no container to route to. Fix the preset (or republish its release) with serviceName.`,
+      })
+    }
+    wanted.set(host, field)
   }
   if (wanted.size === 0) return
 
@@ -614,11 +665,10 @@ const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\
  * {{DEPLOY_SUFFIX}} (so named volumes/data are kept). Returns null if the suffix can't be recovered and
  * the compose uses volumes — in that case we skip the compose push to avoid orphaning data.
  */
-const renderPresetComposeForUpdate = async (
-  presetId: string,
+const renderComposeTemplateForUpdate = async (
+  template: string,
   oldComposeFile: string | undefined,
 ): Promise<string | null> => {
-  const template = await fs.readFile(path.join(PRESETS_DIR, presetId, 'docker-compose.yml'), 'utf-8')
   const marker = '{{DEPLOY_SUFFIX}}'
   if (!template.includes(marker)) return template
 
@@ -1123,7 +1173,7 @@ export const appRouter = router({
           if (!presetId) throw new Error(`Service ${compose.name} has no preset ID`)
           let presetData: PresetMetadata
           try {
-            presetData = await getPresetMetadata(presetId)
+            presetData = await getPresetMetadata(presetId, parseServiceEnvVarsString(compose.env))
           } catch (error: any) {
             const brokenReason = `Missing preset metadata for "${presetId}": ${error?.message || 'unknown'}`
             console.warn(`Marking compose ${compose.composeId} (${compose.name}) as broken: ${brokenReason}`)
@@ -1195,6 +1245,15 @@ export const appRouter = router({
             whitelistedKinds: parseCsvList(envVars.WHITELISTED_KINDS),
             blacklistedKinds: parseCsvList(envVars.BLACKLISTED_KINDS),
             requireNip42: (envVars.REQUIRE_NIP42 || '').toLowerCase() === 'true',
+            presetNostr: !!(envVars[PRESET_ENV_KEYS.pubkey] && envVars[PRESET_ENV_KEYS.eventId]),
+            presetSource: (envVars[PRESET_ENV_KEYS.pubkey] && envVars[PRESET_ENV_KEYS.eventId])
+              ? {
+                  publisherNpub: nip19.npubEncode(envVars[PRESET_ENV_KEYS.pubkey]),
+                  appId: presetData.id,
+                  eventId: envVars[PRESET_ENV_KEYS.eventId],
+                  version: envVars[PRESET_ENV_KEYS.version] || null,
+                }
+              : null,
             nsiteSiteNpub: envVars.NSITE_SITE_NPUB || undefined,
             nsiteRelays: envVars.NOSTR_RELAYS || undefined,
             nsiteParentDomain: envVars.NSITE_PARENT_DOMAIN || undefined,
@@ -1316,7 +1375,7 @@ export const appRouter = router({
     }))
     .mutation(async ({ input }) => {
       const compose = await dokployFetch(`/api/compose.one?composeId=${input.composeId}`)
-      const presetData = await getPresetMetadata(compose.description)
+      const presetData = await getPresetMetadata(compose.description, parseServiceEnvVarsString(compose.env))
 
       // For npanel the editable domain IS the public visitor host. Persist it into env so
       // a later config save doesn't recompute the router host back to the long NIP-5A host.
@@ -1425,8 +1484,8 @@ export const appRouter = router({
     .input(z.object({ composeId: z.string() }))
     .query(async ({ input }) => {
       const compose = await dokployFetch(`/api/compose.one?composeId=${input.composeId}`)
-      const preset = await getPresetMetadata(compose.description)
       const envVars = parseServiceEnvVarsString(compose.env)
+      const preset = await getPresetMetadata(compose.description, envVars)
       const editableFields = getEditablePresetFields(preset)
       const config: Record<string, string> = {}
       for (const field of editableFields) {
@@ -1449,7 +1508,8 @@ export const appRouter = router({
     )
     .mutation(async ({ input }) => {
       const compose = await dokployFetch(`/api/compose.one?composeId=${input.composeId}`)
-      const preset = await getPresetMetadata(compose.description)
+      const envVarsForPreset = parseServiceEnvVarsString(compose.env)
+      const preset = await getPresetMetadata(compose.description, envVarsForPreset)
       const editableFields = getEditablePresetFields(preset)
       const editableById = Object.fromEntries(editableFields.map((f) => [f.id, f] as const))
       let envVars = parseServiceEnvVarsString(compose.env)
@@ -1472,7 +1532,9 @@ export const appRouter = router({
       const env = stringifyEnvVars(envVars)
       // Re-push the current preset compose so redeploys pick up compose fixes (image/caddy changes) without
       // recreating the service. Skips if the deploy suffix can't be recovered (avoids orphaning data volumes).
-      const composeFile = await renderPresetComposeForUpdate(preset.id, compose.composeFile)
+      const template = preset.files?.['docker-compose.yml']
+        ?? (await fs.readFile(path.join(PRESETS_DIR, preset.id, 'docker-compose.yml'), 'utf-8'))
+      const composeFile = await renderComposeTemplateForUpdate(template, compose.composeFile)
       await dokployFetch('/api/compose.update', {
         method: 'POST',
         body: JSON.stringify({
@@ -1791,13 +1853,32 @@ export const appRouter = router({
       presetId: z.string(),
       config: z.record(z.string(), z.string()),
       environmentId: z.string().optional(),
+      /** install coords when deploying from the nostr catalog (32267/30063); absent = bundled preset dir */
+      source: z.object({
+        pubkey: z.string(),
+        appId: z.string(),
+        eventId: z.string(),
+        version: z.string(),
+      }).optional(),
     }))
-    .mutation(async ({ input, ctx }) => {
+    .mutation(async ({ input }) => {
       try {
-        const presetDir = path.join(PRESETS_DIR, input.presetId)
-        const composeContent = await fs.readFile(path.join(presetDir, 'docker-compose.yml'), 'utf-8')
+        const presetId = input.source?.appId ?? input.presetId
+        const resolvedPreset = input.source ? await resolveCatalogPreset(input.source) : null
+        if (input.source && !resolvedPreset) {
+          throw new Error('Preset release is no longer available from the catalog relays.')
+        }
+        const composeContent = resolvedPreset
+          ? resolvedPreset.files['docker-compose.yml']
+          : await fs.readFile(path.join(PRESETS_DIR, input.presetId, 'docker-compose.yml'), 'utf-8')
         let configForDeploy = { ...input.config }
-        if (isNpanelType(input.presetId)) {
+        if (resolvedPreset) {
+          configForDeploy[PRESET_ENV_KEYS.pubkey] = resolvedPreset.source.pubkey
+          configForDeploy[PRESET_ENV_KEYS.appId] = resolvedPreset.source.appId
+          configForDeploy[PRESET_ENV_KEYS.eventId] = resolvedPreset.source.eventId
+          configForDeploy[PRESET_ENV_KEYS.version] = resolvedPreset.source.version
+        }
+        if (isNpanelType(presetId)) {
           if (!(configForDeploy.NSITE_PARENT_DOMAIN ?? '').trim()) {
             throw new Error('Site domain is required (the suffix after the site label, e.g. relayk.it).')
           }
@@ -1807,51 +1888,297 @@ export const appRouter = router({
             configForDeploy[NPANEL_NIP05_USERS_ENV_KEY] ?? '',
           )
         }
-        const envString = stringifyEnvVars(configForDeploy)
-        const environmentId = input.environmentId ?? (await ensureADefaultProjectExistsForServices()).environmentId
-
-        const uniqueSuffix = Date.now()
-        const composeName = `${input.presetId}-${uniqueSuffix}`
-        const composeFile = composeContent.replace(/\{\{DEPLOY_SUFFIX\}\}/g, String(uniqueSuffix))
-
-        const createCompose = await dokployFetch('/api/compose.create', {
-          method: 'POST',
-          body: JSON.stringify({
-            name: composeName,
-            description: input.presetId,
-            appName: input.presetId,
-            composeType: 'docker-compose',
-            sourceType: 'raw',
-            composeFile,
-            env: envString,
-            environmentId
-          })
+        const presetData = resolvedPreset ?? (await getPresetMetadata(presetId))
+        const composeId = await createAndDeployCompose({
+          appId: presetId,
+          composeTemplate: composeContent,
+          envVars: configForDeploy,
+          environmentId: input.environmentId,
+          presetData,
         })
-        await dokployFetch('/api/compose.update', {
-          method: 'POST',
-          body: JSON.stringify({ composeId: createCompose.composeId, env: envString, sourceType: 'raw' })
-        })
-
-        // Register routing + TLS for every configured public host (router host in multi-site
-        // mode, visitor host in vanity mode; the canonical host is internal addressing — Caddy
-        // rewrites the Host container-to-container — so it's never registered). A fresh
-        // compose has no rows yet, so this just creates them.
-        const presetData = await getPresetMetadata(input.presetId)
-        await syncServiceDomains(createCompose.composeId, presetData, configForDeploy, [])
-
-        await dokployFetch('/api/compose.deploy', {
-          method: 'POST',
-          body: JSON.stringify({ composeId: createCompose.composeId })
-        })
-
         return {
           success: true,
-          composeId: createCompose.composeId,
-          message: 'Service deployment started (may take a moment to become fully running)'
+          composeId,
+          message: 'Service deployment started (may take a moment to become fully running)',
         }
-      } catch (error: any) {
-        throw new Error(`Failed to deploy service: ${error.message}`)
+      } catch (error: unknown) {
+        throw new Error(`Failed to deploy service: ${error instanceof Error ? error.message : String(error)}`)
       }
+    }),
+
+  /** NIP-82 preset catalog (kind 32267 + latest 30063 per service, resolved to deployable presets). */
+  presetCatalog: protectedProcedure
+    .input(z.object({ refresh: z.boolean().optional() }).optional())
+    .query(async ({ input }) => {
+      const catalog = await getNostrCatalog(!!input?.refresh)
+      return {
+        fetchedAt: catalog.fetchedAt,
+        presets: catalog.presets.map((preset) => {
+          const { files, ...rest } = preset
+          return rest
+        }),
+      }
+    }),
+
+  /** All releases of one nostr service, newest first. */
+  presetReleases: protectedProcedure
+    .input(z.object({ pubkey: z.string(), appId: z.string() }))
+    .query(async ({ input }) => {
+      const releases = await getReleasesFor(input.pubkey, input.appId)
+      return {
+        releases: releases
+          .map((ev) => {
+            const info = parseReleaseEvent(ev)!
+            return { eventId: ev.id, version: info.version, notes: info.payload.notes, createdAt: ev.created_at }
+          })
+          .sort((a, b) => comparePresetVersions(b.version, a.version)),
+      }
+    }),
+
+  /** Every release version per appId for one publisher — migrate page picks free versions from it. */
+  presetReleasesByAuthor: protectedProcedure
+    .input(z.object({ pubkey: z.string() }))
+    .query(async ({ input }): Promise<{ versionsByAppId: Record<string, string[]> }> => {
+      return { versionsByAppId: await getReleaseVersionsByAuthor(input.pubkey) }
+    }),
+
+  /** Update check per deployed service (nostr-installed only; null = not nostr-installed). */
+  checkPresetUpdates: protectedProcedure
+    .input(z.object({ composeIds: z.array(z.string()) }))
+    .query(async ({ input }) => {
+      const checks = new Map<string, Promise<PresetUpdate>>()
+      const results: Record<string, { hasUpdate: boolean; newVersion: string | null; notes: string | null; newEventId: string | null } | null> = {}
+      const composes = await Promise.all(
+        input.composeIds.map(async (composeId) => ({ composeId, compose: await dokployFetch(`/api/compose.one?composeId=${composeId}`) }))
+      )
+      for (const { composeId, compose } of composes) {
+        const envVars = parseServiceEnvVarsString(compose.env)
+        const pubkey = envVars[PRESET_ENV_KEYS.pubkey]
+        const appId = envVars[PRESET_ENV_KEYS.appId]
+        const eventId = envVars[PRESET_ENV_KEYS.eventId]
+        if (!pubkey || !appId || !eventId) {
+          results[composeId] = null
+          continue
+        }
+        const key = `${pubkey}:${appId}:${eventId}`
+        if (!checks.has(key)) checks.set(key, checkForUpdate(pubkey, appId, eventId))
+        const update = await checks.get(key)!
+        results[composeId] = update.hasUpdate
+          ? { hasUpdate: true, newVersion: update.newVersion, notes: update.notes, newEventId: update.newEventId }
+          : { hasUpdate: false, newVersion: null, notes: null, newEventId: null }
+      }
+      return results
+    }),
+
+  /** Compose diff for a pending update: the running compose vs the new release's template. */
+  getPresetUpdateDiff: protectedProcedure
+    .input(z.object({ composeId: z.string() }))
+    .query(async ({ input }): Promise<PresetUpdateDiff> => {
+      const compose = await dokployFetch(`/api/compose.one?composeId=${input.composeId}`)
+      const envVars = parseServiceEnvVarsString(compose.env)
+      const pubkey = envVars[PRESET_ENV_KEYS.pubkey]
+      const appId = envVars[PRESET_ENV_KEYS.appId]
+      const eventId = envVars[PRESET_ENV_KEYS.eventId]
+      if (!pubkey || !appId || !eventId) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Service is not installed from a nostr preset.' })
+      }
+      const update = await checkForUpdate(pubkey, appId, eventId)
+      if (!update.hasUpdate || !update.newEventId) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'No update available.' })
+      }
+      const release = await getReleaseEventById(update.newEventId)
+      const info = release ? parseReleaseEvent(release) : null
+      if (!info) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Update release is no longer available from the catalog relays.' })
+      }
+      // Render the template exactly as updatePreset will deploy it (same deploy suffix), so
+      // the diff shows only real changes instead of {{DEPLOY_SUFFIX}} placeholder noise.
+      const rendered = await renderComposeTemplateForUpdate(info.payload.files['docker-compose.yml'], compose.composeFile)
+      return {
+        current: typeof compose.composeFile === 'string' ? compose.composeFile : '',
+        next: rendered ?? info.payload.files['docker-compose.yml'],
+        newVersion: info.version,
+        notes: info.payload.notes,
+      }
+    }),
+
+  /** Apply a pending preset update: new compose (suffix preserved), config values kept for
+   * surviving fields, coords repointed, domains re-synced, redeploy. */
+  updatePreset: protectedProcedure
+    .input(z.object({ composeId: z.string() }))
+    .mutation(async ({ input }) => {
+      const compose = await dokployFetch(`/api/compose.one?composeId=${input.composeId}`)
+      const envVars = parseServiceEnvVarsString(compose.env)
+      const pubkey = envVars[PRESET_ENV_KEYS.pubkey]
+      const appId = envVars[PRESET_ENV_KEYS.appId]
+      const eventId = envVars[PRESET_ENV_KEYS.eventId]
+      if (!pubkey || !appId || !eventId) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Service is not installed from a nostr preset.' })
+      }
+      const update = await checkForUpdate(pubkey, appId, eventId)
+      if (!update.hasUpdate || !update.newEventId) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'No update available.' })
+      }
+      const release = await getReleaseEventById(update.newEventId)
+      const info = release ? parseReleaseEvent(release) : null
+      if (!release || !info) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Update release is no longer available from the catalog relays.' })
+      }
+      const { appEvents } = await getNostrCatalog()
+      const app = appEvents.get(`${pubkey}:${appId}`)
+      const resolved = app ? resolvePreset(app, release) : null
+      if (!resolved) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Preset app listing unavailable from the catalog relays.' })
+      }
+
+      let newEnv: Record<string, string> = {}
+      for (const field of resolved.requiredConfig) {
+        newEnv[field.id] = envVars[field.id] ?? field.default ?? ''
+      }
+      newEnv[PRESET_ENV_KEYS.pubkey] = pubkey
+      newEnv[PRESET_ENV_KEYS.appId] = appId
+      newEnv[PRESET_ENV_KEYS.eventId] = update.newEventId
+      newEnv[PRESET_ENV_KEYS.version] = update.newVersion ?? ''
+      if (isNpanelType(appId)) {
+        if ((newEnv.NSITE_PARENT_DOMAIN ?? '').trim()) newEnv = applyNsiteHostnameToEnv(newEnv)
+        newEnv = finalizeNsiteRouterEnv(newEnv)
+        newEnv[NPANEL_NIP05_USERS_ENV_KEY] = normalizeNpanelNip05UsersEnv(newEnv[NPANEL_NIP05_USERS_ENV_KEY] ?? '')
+      }
+
+      const composeFile = await renderComposeTemplateForUpdate(resolved.files['docker-compose.yml'], compose.composeFile)
+      await dokployFetch('/api/compose.update', {
+        method: 'POST',
+        body: JSON.stringify({
+          composeId: input.composeId,
+          env: stringifyEnvVars(newEnv),
+          sourceType: 'raw',
+          ...(composeFile ? { composeFile } : {}),
+        }),
+      })
+      await syncServiceDomains(input.composeId, resolved, newEnv, compose.domains ?? [])
+      await dokployFetch('/api/compose.redeploy', {
+        method: 'POST',
+        body: JSON.stringify({ composeId: input.composeId }),
+      })
+      return {
+        success: true,
+        version: update.newVersion,
+        message: `Updated ${resolved.label} to ${update.newVersion} — redeploying (data volumes preserved).`,
+      }
+    }),
+  /** Settings surface: owner identity + the local catalog relay list (NIP-65 relays as suggestions). */
+  getCatalogSettings: protectedProcedure
+    .query(async () => {
+      const ownerNpub = await getOwnerNpub()
+      return {
+        ownerNpub,
+        defaultRelays: DEFAULT_CATALOG_RELAYS,
+        localRelays: getRelaykitSettings().catalogRelays,
+        relaySuggestions: ownerNpub ? await fetchNip65Relays(ownerNpub, DEFAULT_CATALOG_RELAYS) : [],
+      }
+    }),
+
+  /** Save the local catalog relay list (instance-level setting; nothing is published to nostr). */
+  setCatalogRelays: protectedProcedure
+    .input(z.object({ relays: z.array(z.string()) }))
+    .mutation(async ({ input }) => {
+      const clean = [...new Set(input.relays.map((r) => r.trim()).filter((r) => /^wss?:\/\//.test(r)))]
+      const next = updateRelaykitSettings({ catalogRelays: clean })
+      return { success: true, relays: next.catalogRelays }
+    }),
+  /** Deploy a custom (authored in-app) service: metadata rides the compose env, no preset dir or event needed. */
+  deployCustomService: protectedProcedure
+    .input(z.object({
+      appId: z.string().min(1),
+      label: z.string().min(1),
+      composeFile: z.string().min(1),
+      internalPort: z.number().int().min(1).max(65535),
+      type: z.string().optional(),
+      icon: z.string().optional(),
+      serviceName: z.string().optional(),
+      config: z.record(z.string(), z.string()).optional(),
+      environmentId: z.string().optional(),
+    }))
+    .mutation(async ({ input }) => {
+      try {
+        const metadata: PresetMetadata = {
+          id: input.appId,
+          label: input.label,
+          description: 'custom service',
+          type: input.type,
+          serviceName: input.serviceName,
+          internalPort: input.internalPort,
+          icon: input.icon,
+          requiredConfig: [],
+        }
+        const envVars: Record<string, string> = { ...(input.config ?? {}) }
+        envVars[PRESET_ENV_KEYS.customMeta] = JSON.stringify(metadata)
+        const composeId = await createAndDeployCompose({
+          appId: input.appId,
+          composeTemplate: input.composeFile,
+          envVars,
+          environmentId: input.environmentId,
+          presetData: metadata,
+        })
+        return {
+          success: true,
+          composeId,
+          message: 'Custom service deployment started',
+        }
+      } catch (error: unknown) {
+        throw new Error(`Failed to deploy custom service: ${error instanceof Error ? error.message : String(error)}`)
+      }
+    }),
+  /** Full payload of one release event (prefill for authoring an update). */
+  presetReleaseContent: protectedProcedure
+    .input(z.object({ eventId: z.string() }))
+    .query(async ({ input }) => {
+      const release = await getReleaseEventById(input.eventId)
+      const info = release ? parseReleaseEvent(release) : null
+      if (!release || !info) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Release is no longer available from the catalog relays.' })
+      }
+      return { eventId: release.id, appId: info.appId, version: info.version, payload: info.payload }
+    }),
+
+  /** Temp migration worksheet: full field values for each bundled preset, to paste into create + publish. */
+  bundledPresetMigration: protectedProcedure
+    .query(async (): Promise<BundledPresetMigration[]> => {
+      const out: BundledPresetMigration[] = []
+      for (const dir of await fs.readdir(PRESETS_DIR)) {
+        try {
+          const meta = parsePresetMetadata(JSON.parse(await fs.readFile(path.join(PRESETS_DIR, dir, 'metadata.json'), 'utf-8')))
+          if (!meta) continue
+          const requiredConfig = meta.requiredConfig
+          if (!meta.id || !meta.label || !meta.internalPort || !meta.serviceName) continue
+          const compose = await fs.readFile(path.join(PRESETS_DIR, dir, 'docker-compose.yml'), 'utf-8')
+          const extraFiles: Record<string, string> = {}
+          for (const file of await fs.readdir(path.join(PRESETS_DIR, dir))) {
+            if (file === 'metadata.json' || file === 'docker-compose.yml') continue
+            const stat = await fs.stat(path.join(PRESETS_DIR, dir, file))
+            if (stat.isFile()) extraFiles[file] = await fs.readFile(path.join(PRESETS_DIR, dir, file), 'utf-8')
+          }
+          out.push({
+            id: meta.id,
+            name: meta.label,
+            type: meta.type ?? null,
+            emoji: meta.icon ?? null,
+            summary: meta.description ?? null,
+            repository: meta.repo ?? null,
+            version: meta.version ?? '1.0.0',
+            compose,
+            extraFiles,
+            internalPort: meta.internalPort,
+            serviceName: meta.serviceName,
+            requiredConfig,
+            domainConfigKey: meta.domainConfigKey ?? null,
+            extraDomains: meta.extraDomains ?? [],
+          })
+        } catch {
+          // skip dirs without a complete preset
+        }
+      }
+      return out
     }),
 })
 

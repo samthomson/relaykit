@@ -6,6 +6,8 @@ import { nip19 } from 'nostr-tools';
 import { RubixLoader } from '@samthomson/rubix-loader';
 import { SERVICE_TYPE, isNpanelType, isRelayType } from '../../../shared/serviceType';
 import { parsePubkeyHex } from '../../../shared/nsite';
+import { isMajorBump, presetUpdateLabel, type PresetUpdateDiff } from '../../../shared/preset-events';
+import { ComposeDiff } from './ComposeDiff';
 import { Text, Group, Anchor, Tooltip, ActionIcon, Button, Stack, Badge, Tabs, Box, Transition, Table, rem, Paper, SimpleGrid, useComputedColorScheme, useMantineTheme } from '@mantine/core';
 import { IconExternalLink, IconCheck, IconX, IconAlertOctagon, IconAlertTriangle, IconCircleCheck, IconRefresh, IconPencil } from '@tabler/icons-react';
 import { toast } from 'sonner';
@@ -194,10 +196,14 @@ export type ServiceDetailsContentProps = {
   onOpenGraspExplorer: () => void;
   /** When host is edited in the service card header / modal title instead. */
   omitHostEditor?: boolean;
-  /** Tab to open on first render (e.g. 'config'). */
+  /** Tab to open on first render (e.g. 'config', 'update'). */
   initialSection?: string;
-  /** Called after the config tab successfully saves, so the parent can refresh. */
-  onConfigSaved?: () => void;
+  /** Update check for nostr-installed services — shown on the info tab; enables the update tab. */
+  presetUpdate?: { hasUpdate: boolean; newVersion: string | null; notes: string | null } | null;
+  /** Called after the update tab applies a release, so the parent can refresh. */
+  onUpdated?: () => void;
+   /** Called after the config tab successfully saves, so the parent can refresh. */
+   onConfigSaved?: () => void;
 };
 
 const ServiceDetailsInfo = (props: ServiceDetailsContentProps) => {
@@ -1019,6 +1025,161 @@ const ServiceDetailsLogs = ({ composeId, serviceType, presetId }: { composeId: s
   );
 };
 
+/** The 'preset info' tab: what event the service was installed from + update status/diff. */
+const ServiceDetailsPresetInfo = ({
+  service,
+  presetUpdate,
+  onCopy,
+  onUpdated,
+}: {
+  service: {
+    composeId: string;
+    presetSource: { publisherNpub: string; appId: string; eventId: string; version: string | null } | null;
+  };
+  presetUpdate?: { hasUpdate: boolean; newVersion: string | null; notes: string | null } | null;
+  onCopy: (text: string) => void;
+  onUpdated?: () => void;
+}) => {
+  const source = service.presetSource;
+  if (!source) return null;
+  const composeId = service.composeId;
+  const installedVersion = source.version;
+  const hasUpdate = !!presetUpdate?.hasUpdate;
+  const sourceBlock = (
+    <DetailBlock label="Source">
+      <Stack gap={6}>
+        <Text size="xs" c="dimmed">
+          installed from the nostr catalog — the service pins the exact release event it was built from
+        </Text>
+        <Group gap="xs" wrap="wrap" align="flex-start">
+          <Text size="xs" ff="monospace" style={{ flex: '1 1 12rem', minWidth: 0, ...monoBreakable }} title={source.publisherNpub}>
+            {source.publisherNpub}
+          </Text>
+          <CopyControl text={source.publisherNpub} onCopy={onCopy} tooltip="copy publisher npub" />
+        </Group>
+        <Group gap="xs" wrap="wrap" align="flex-start">
+          <Text size="xs" ff="monospace" style={{ flex: '1 1 12rem', minWidth: 0, ...monoBreakable }} title={source.eventId}>
+            {source.eventId}
+          </Text>
+          <CopyControl text={source.eventId} onCopy={onCopy} tooltip="copy release event id" />
+        </Group>
+        <Group gap={6} wrap="wrap">
+          <Badge variant="light" color="relaykit" size="xs">installed v{installedVersion ?? '?'}</Badge>
+          {!hasUpdate && <Badge variant="light" color="green" size="xs">up to date</Badge>}
+        </Group>
+      </Stack>
+    </DetailBlock>
+  );
+  const [diff, setDiff] = useState<PresetUpdateDiff | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [applying, setApplying] = useState(false);
+  const [applied, setApplied] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (applied || !hasUpdate) return;
+    let alive = true;
+    setDiff(null);
+    setError(null);
+    const load = async () => {
+      try {
+        const result = await trpc.getPresetUpdateDiff.query({ composeId });
+        if (alive) setDiff(result);
+      } catch (e: unknown) {
+        if (alive) setError(e instanceof Error ? e.message : String(e));
+      }
+    };
+    void load();
+    return () => {
+      alive = false;
+    };
+  }, [composeId, applied]);
+
+  const applyUpdate = async () => {
+    if (!diff) return;
+    setApplying(true);
+    try {
+      await trpc.updatePreset.mutate({ composeId });
+      setApplied(diff.newVersion);
+      onUpdated?.();
+    } catch (e: unknown) {
+      toast.error(`update failed: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setApplying(false);
+    }
+  };
+
+  if (applied) {
+    return (
+      <Stack gap="md">
+        {sourceBlock}
+        <Stack gap="sm" py="lg">
+          <Group gap="xs">
+            <IconCircleCheck size={18} color="var(--mantine-color-green-6)" />
+            <Text fw={600} size="sm">v{applied} applied — service is redeploying</Text>
+          </Group>
+          <Text size="xs" c="dimmed">
+            config values were kept, data volumes preserved, domains re-synced. the card shows the new version once the
+            redeploy finishes.
+          </Text>
+        </Stack>
+      </Stack>
+    );
+  }
+  if (!hasUpdate) {
+    return <Stack gap="md">{sourceBlock}</Stack>;
+  }
+  if (error) return <Stack gap="md">{sourceBlock}<Text c="red" size="sm">{error}</Text></Stack>;
+  if (!diff) {
+    return (
+      <Stack gap="md">
+        {sourceBlock}
+        <Stack align="center" gap="sm" py="xl">
+          <RubixLoader size={96} speed={1.35} />
+          <Text size="sm" c="dimmed">fetching release…</Text>
+        </Stack>
+      </Stack>
+    );
+  }
+
+  const majorBump = isMajorBump(installedVersion, diff.newVersion);
+
+  return (
+    <Stack gap="md">
+      {sourceBlock}
+      <Group gap="xs" wrap="wrap">
+        <Badge variant="light" color="orange" size="sm">{presetUpdateLabel(installedVersion, diff.newVersion)}</Badge>
+      </Group>
+      <Stack gap={4}>
+        <Text size="xs" tt="uppercase" fw={700} c="dimmed">release notes · v{diff.newVersion}</Text>
+        <Paper withBorder p="xs" style={{ background: 'transparent' }}>
+          <Text size="sm" c="dimmed">{diff.notes || '—'}</Text>
+        </Paper>
+      </Stack>
+      {diff.current === diff.next ? (
+        <Text size="xs" c="dimmed">
+          compose unchanged — this update only repoints the service to the new release event (and picks up the
+          publisher's corrected listing/metadata).
+        </Text>
+      ) : (
+        <ComposeDiff current={diff.current} next={diff.next} leftLabel="running" rightLabel={`v${diff.newVersion}`} />
+      )}
+      {majorBump ? (
+        <Text size="xs" c="orange">
+          major version jump — not offered as an in-place update (breaking changes may need a fresh config/deploy).
+          deploy the new version as a new service instead.
+        </Text>
+      ) : (
+        <>
+          <Text size="xs" c="dimmed">config values are kept · data volumes preserved · domains re-synced</Text>
+          <Group justify="flex-end">
+            <Button color="relaykit" loading={applying} onClick={() => void applyUpdate()}>update + redeploy</Button>
+          </Group>
+        </>
+      )}
+    </Stack>
+  );
+};
+
 const ServiceDetailsConfig = ({ service, onSaved }: { service: any; onSaved?: () => void }) => {
   const [loading, setLoading] = useState(true);
   const [fields, setFields] = useState<any[]>([]);
@@ -1102,15 +1263,18 @@ export const ServiceDetailsContent = (props: ServiceDetailsContentProps) => {
     boxShadow: active ? `inset 3px 0 0 ${activeTabAccent}` : 'none',
   });
 
-  const [section, setSection] = useState(
-    props.initialSection && (props.initialSection !== 'config' || canEditConfig) ? props.initialSection : 'info',
-  );
+  const [section, setSection] = useState(() => {
+    const wanted = props.initialSection;
+    if (wanted === 'config' && canEditConfig) return 'config';
+    if (wanted === 'preset' && service.presetSource) return 'preset';
+    return 'info';
+  });
   const innerRef = useRef<HTMLDivElement>(null);
   const [shellH, setShellH] = useState<number | null>(null);
   const [maxShellH, setMaxShellH] = useState<number>(0);
-  // logs and config can be tall/dynamic — let them fill the modal and scroll internally instead of forcing
-  // the animated fixed-height shell (which would clip them with no scrollbar).
-  const fillLayout = inModal && (section === 'logs' || section === 'config')
+  // logs, config and update can be tall/dynamic — let them fill the modal and scroll internally
+  // instead of forcing the animated fixed-height shell (which would clip them with no scrollbar).
+  const fillLayout = inModal && (section === 'logs' || section === 'config' || section === 'preset')
 
   useLayoutEffect(() => {
     if (fillLayout) return
@@ -1181,6 +1345,9 @@ export const ServiceDetailsContent = (props: ServiceDetailsContentProps) => {
               {canEditConfig && (
                 <Tabs.Tab value="config" style={getTabStyle(section === 'config')}>config</Tabs.Tab>
               )}
+              {service.presetSource && (
+                <Tabs.Tab value="preset" style={getTabStyle(section === 'preset')}>preset info</Tabs.Tab>
+              )}
               <Tabs.Tab value="dns" style={getTabStyle(section === 'dns')}>dns</Tabs.Tab>
               <Tabs.Tab value="insights" style={getTabStyle(section === 'insights')}>insights</Tabs.Tab>
               <Tabs.Tab value="logs" style={getTabStyle(section === 'logs')}>logs</Tabs.Tab>
@@ -1210,6 +1377,26 @@ export const ServiceDetailsContent = (props: ServiceDetailsContentProps) => {
                       }}
                     >
                       <ServiceDetailsConfig service={service} onSaved={props.onConfigSaved} />
+                    </Box>
+                  )}
+                </Transition>
+              )}
+              {service.presetSource && (
+                <Transition transition="fade" duration={FADE_MS} exitDuration={0} mounted={section === 'preset'}>
+                  {(tStyle) => (
+                    <Box
+                      style={{
+                        ...panelContentStyle,
+                        ...tStyle,
+                        ...(stretch ? { ...stretch, overflowY: 'auto' as const } : {}),
+                      }}
+                    >
+                      <ServiceDetailsPresetInfo
+                        service={service}
+                        presetUpdate={props.presetUpdate}
+                        onCopy={props.onCopy}
+                        onUpdated={props.onUpdated}
+                      />
                     </Box>
                   )}
                 </Transition>

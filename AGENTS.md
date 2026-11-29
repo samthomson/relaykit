@@ -10,7 +10,7 @@
 - Answer in ONE sentence unless absolutely unavoidable; the ideal answer to "how do I run X" is the single command.
 - Keep responses very short by default: 1-4 sentences.
 - Do not restate the question.
-- When answering multiple questions in one message, start each answer with a short one-sentence summary of the question it answers. This is NOT optional at any reply length or question count — it outranks the brevity rules, and long/many-question replies are exactly where it must not be dropped.
+- When answering multiple questions in one message, start each answer with a short one-sentence summary of the question it answers — **written first, before the answer body**. This is NOT optional at any reply length or question count — it outranks the brevity rules, and long/many-question replies are exactly where it must not be dropped. Do not substitute the question's numbering for the summary.
 - Prefer direct yes/no + one-line reason when possible.
 - For implementation updates, use at most 3 bullets.
 - If you violate this, correct immediately in the next message with a shorter answer.
@@ -41,6 +41,8 @@
 - **async/await, not promise chains.** No `.then().catch()` ladders. Async work in effects follows the existing pattern: `mounted` flag + `const load = async () => {...}` + `void load()`.
 - **Consistent layout, no conditional layout.** Grid/columns/sections must not depend on whether data has loaded. Render placeholders (`—`) instead of conditionally adding or removing layout elements.
 - **Shared types, one home.** API/response shapes live as named types in `app/shared/` (e.g. `insights.ts`); backend and frontend import them. No local re-declarations, no `Awaited<ReturnType<typeof trpc.x>>` for new code.
+- **No logic inline in JSX props.** Event handlers are named functions defined in the component (`const openPicker = () => {...}`), never `.then()` chains or multi-line callbacks inside `onClick={...}`.
+- **One source of truth, derive don't duplicate.** Value lists/enums live in exactly one place (`SERVICE_TYPE`, `DEFAULT_CATALOG_RELAYS`, …) and consumers derive (`Object.values(SERVICE_TYPE)`); never re-declare a parallel list/type/constant elsewhere. Types and shared shapes live in their central home (`app/shared/`), never defined ad hoc inside components.
 - **Self-contained feature modules.** A new capability (e.g. `storageInsights.ts`) is its own file with thin wiring elsewhere (procedure + UI section), so it can be deleted in one piece. No scattering logic across trpc/frontend.
 - **Expensive computations are cached, never polled.** Anything du-walk/fan-out-ish uses the TTL-cache-then-serve pattern (`getStorageSnapshot` style) and explicit refresh; polling intervals stay lazy (60s+), and nothing polls for data a surface doesn't show.
 - **Honest metrics.** A displayed number must be labeled by what it actually measures (e.g. exclusive "data" vs shared "footprint"); never show a value that reads as something it isn't.

@@ -14,6 +14,7 @@ import {
 import type { ServiceInsightsResponse } from '../../../shared/insights';
 import { EmbeddedAppModal } from '../embedded/EmbeddedAppModal';
 import { AddServicePresetModal } from '../components/AddServicePresetModal';
+import { presetUpdateLabel, type CatalogEntry, type PresetUpdatesByComposeId } from '../../../shared/preset-events';
 import { NsiteDeployFields, buildNsiteDeployDefaults, prepareNsiteConfigForSave } from '../components/NsiteDeployFields';
 import { DomainField, NpubField, RelaysField } from '../components/PresetFieldInputs';
 import { NpanelSiteIdentity } from '../components/NpanelSiteIdentity';
@@ -302,6 +303,9 @@ const MoveServiceModal = ({
   );
 };
 
+/** Catalog entry as consumed by the picker + deploy modal (bundled + nostr presets share `label`). */
+const toPickerPreset = (p: CatalogEntry) => ({ ...p, version: p.source.version });
+
 const AddServiceButton = ({
   preselectedEnvironmentId,
   compact = false,
@@ -312,6 +316,7 @@ const AddServiceButton = ({
   const { triggerRefresh, refreshTrigger } = useRefreshServices();
   const { npub } = useAuth();
   const [presets, setPresets] = useState<any[]>([]);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
   const [instanceHost, setInstanceHost] = useState<string | null>(null);
   const [environments, setEnvironments] = useState<{ environmentId: string; label: string }[]>([]);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -326,12 +331,17 @@ const AddServiceButton = ({
     let alive = true;
     (async () => {
       try {
-        const [presetsResult, projectsResult] = await Promise.all([
+        const [presetsResult, projectsResult, catalogResult] = await Promise.all([
           trpc.listPresets.query(undefined),
           trpc.listProjects.query(),
+          trpc.presetCatalog.query().catch((e: unknown) => {
+            if (alive) setCatalogError(e instanceof Error ? e.message : String(e));
+            return null;
+          }),
         ]);
-        if (!alive) return;
-        setPresets(presetsResult.presets);
+        // transition: bundled + nostr both shown, even on id collisions — the nostr entry is the migrated one
+        const nostrPresets = (catalogResult?.presets ?? []).map(toPickerPreset);
+        setPresets([...presetsResult.presets, ...nostrPresets]);
         setInstanceHost(presetsResult.instanceHost);
         setEnvironments(
           projectsResult.flatMap((p: any) =>
@@ -374,6 +384,7 @@ const AddServiceButton = ({
         presetId: selectedPreset.id,
         config,
         environmentId: payload.environmentId || undefined,
+        ...(selectedPreset.source ? { source: selectedPreset.source } : {}),
       });
       toast.success('Service deployment started!');
       setDeployModalOpen(false);
@@ -387,19 +398,32 @@ const AddServiceButton = ({
     }
   };
 
+  const openPicker = () => {
+    setPickerOpen(true);
+    // force a fresh catalog fetch so freshly published presets appear immediately
+    trpc.presetCatalog.query({ refresh: true })
+      .then((catalog) => {
+        setPresets((prev) => [...prev.filter((p) => !p.source), ...catalog.presets.map(toPickerPreset)]);
+        setCatalogError(null);
+      })
+      .catch((e: unknown) => setCatalogError(e instanceof Error ? e.message : String(e)));
+  };
+
+
   return (
     <>
       <Button
         variant="outline"
         color="relaykit"
         size={compact ? 'xs' : 'sm'}
-        onClick={() => setPickerOpen(true)}
+        onClick={openPicker}
       >
         add service +
       </Button>
       <AddServicePresetModal
         opened={pickerOpen}
         presets={presets}
+        catalogError={catalogError}
         onClose={() => setPickerOpen(false)}
         onSelectPreset={handleSelectPreset}
         renderIcon={renderIcon}
@@ -444,6 +468,8 @@ const ServiceCard = ({
   allEnvironments,
   availableRelays,
   showDetails,
+  presetUpdate,
+  onUpdated,
   summary,
 }: {
   service: any;
@@ -466,6 +492,8 @@ const ServiceCard = ({
   allEnvironments: { environmentId: string; label: string }[];
   availableRelays: string[];
   showDetails: boolean;
+  presetUpdate?: { hasUpdate: boolean; newVersion: string | null; notes: string | null } | null;
+  onUpdated?: () => void;
   summary?: {
     cpuPct: number | null;
     memoryUsedPct: number | null;
@@ -496,6 +524,10 @@ const ServiceCard = ({
     setDetailsInitialSection('config');
     setDetailsModalOpen(true);
   };
+  const openUpdate = () => {
+    setDetailsInitialSection('preset');
+    setDetailsModalOpen(true);
+  };
   const openDetails = () => {
     if (isEditing) onCancelEdit();
     setDetailsInitialSection('info');
@@ -522,6 +554,9 @@ const ServiceCard = ({
   const manageItems: { label: string; onClick: () => void; danger?: boolean }[] = [];
   if (domain && !isEditing) {
     manageItems.push({ label: 'edit domain', onClick: () => onEditDomain(service.composeId, domain) });
+  }
+  if (service.presetSource) {
+    manageItems.push({ label: 'preset info', onClick: openUpdate });
   }
   if (service.canEditConfig) {
     manageItems.push({ label: 'edit config', onClick: openConfig });
@@ -605,6 +640,8 @@ const ServiceCard = ({
     onSaveDomain,
     onCancelEdit,
     onCopy,
+    presetUpdate,
+    onUpdated,
     onOpenRelayExplorer: () => setShowExplorer(true),
     onOpenBlossomExplorer: () => setShowBlossomExplorer(true),
     onOpenNsiteExplorer: () => setShowNsiteExplorer(true),
@@ -716,6 +753,20 @@ const ServiceCard = ({
                     <Group gap={6} wrap="nowrap">
                       <Badge variant="filled" color={statusColor} size="sm">{statusNorm}</Badge>
                       {npanel && <Badge variant="light" color="relaykit" size="sm">site</Badge>}
+                      {presetUpdate?.hasUpdate && (
+                        <Badge
+                          variant="light"
+                          color="orange"
+                          size="sm"
+                          style={{ cursor: 'pointer' }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openUpdate();
+                          }}
+                        >
+                          {presetUpdateLabel(service.presetSource?.version, presetUpdate.newVersion ?? '?')}
+                        </Badge>
+                      )}
                       {nip42Badge}
                     </Group>
                   }
@@ -762,6 +813,21 @@ const ServiceCard = ({
                     <Group gap={6} wrap="wrap">
                       <Badge variant="filled" color={statusColor} size="xs" w="fit-content">{statusNorm}</Badge>
                       {npanel && <Badge variant="light" color="relaykit" size="xs" w="fit-content">site</Badge>}
+                      {presetUpdate?.hasUpdate && (
+                        <Badge
+                          variant="light"
+                          color="orange"
+                          size="xs"
+                          w="fit-content"
+                          style={{ cursor: 'pointer' }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openUpdate();
+                          }}
+                        >
+                          {presetUpdateLabel(service.presetSource?.version, presetUpdate.newVersion ?? '?')}
+                        </Badge>
+                      )}
                       {nip42Badge}
                     </Group>
                     {npanel && (
@@ -1024,6 +1090,8 @@ export const ServiceList = () => {
   const [newDomainHost, setNewDomainHost] = useState('');
   const [tlsRestarting, setTlsRestarting] = useState(false);
 
+  const [presetUpdates, setPresetUpdates] = useState<PresetUpdatesByComposeId | null>(null);
+
   const [newProjectName, setNewProjectName] = useState('');
   const [creatingProject, setCreatingProject] = useState(false);
   const [newEnvTarget, setNewEnvTarget] = useState<string | null>(null);
@@ -1185,6 +1253,7 @@ export const ServiceList = () => {
 
     void loadSummaries();
     const poll = window.setInterval(() => {
+
       void loadSummaries();
     }, 60000);
     return () => {
@@ -1192,6 +1261,26 @@ export const ServiceList = () => {
       window.clearInterval(poll);
     };
   }, [services, showDetails, refreshTrigger]);
+
+  useEffect(() => {
+    let alive = true;
+    const nostrServices = services.filter((s: any) => s.presetNostr);
+    if (nostrServices.length === 0) {
+      setPresetUpdates(null);
+      return;
+    }
+    trpc.checkPresetUpdates.query({ composeIds: nostrServices.map((s: any) => s.composeId) })
+      .then((result) => {
+        if (alive) setPresetUpdates(result);
+      })
+      .catch((error: unknown) => {
+        console.error('preset update check failed:', error);
+        if (alive) setPresetUpdates(null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [services, refreshTrigger]);
 
   const copyToClipboard = (text: string) => {
     navigator.clipboard.writeText(text);
@@ -1601,6 +1690,8 @@ export const ServiceList = () => {
                               env.services.map((service: any) => (
                                 <ServiceCard
                                   key={service.composeId}
+                                  presetUpdate={presetUpdates?.[service.composeId] ?? null}
+                                  onUpdated={loadData}
                                   service={service}
                                   serverIp={serverIp}
                                   editingDomain={editingDomain}
@@ -1685,6 +1776,8 @@ export const ServiceList = () => {
                                   env.services.map((service: any) => (
                                     <ServiceCard
                                       key={service.composeId}
+                                      presetUpdate={presetUpdates?.[service.composeId] ?? null}
+                                      onUpdated={loadData}
                                       service={service}
                                       serverIp={serverIp}
                                       editingDomain={editingDomain}
@@ -1825,6 +1918,7 @@ export const ServiceList = () => {
           </Text>
         </Stack>
       </Modal>
+
     </Stack>
   );
 };
@@ -1956,7 +2050,7 @@ const DeployModal = ({
     <Modal opened onClose={onClose} title={
       <Group gap="xs">
         {renderIcon(preset.icon, 18)}
-        <Text fw={700}>Deploy {preset.name}</Text>
+        <Text fw={700}>Deploy {preset.label}</Text>
       </Group>
     } size="md" centered styles={{ body: { maxHeight: '85vh', overflow: 'auto' } }}>
       <Stack gap="md">

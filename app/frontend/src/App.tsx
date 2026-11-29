@@ -11,6 +11,9 @@ import { AccountModal } from './components/AccountModal';
 import { NavServerSummary } from './components/NavServerSummary';
 import { DebugPage } from './pages/DebugPage';
 import { AppsPage } from './pages/AppsPage';
+import { CreatePage } from './pages/CreatePage';
+import { SettingsPage } from './pages/SettingsPage';
+import { MigratePresetsPage } from './pages/MigratePresetsPage';
 import { LoginScreen } from './pages/LoginScreen';
 import { ServiceList } from './pages/ServicesPage';
 import { serviceTypeToRubixLoaderColor } from './lib/serviceTypeColor';
@@ -222,6 +225,24 @@ const App = () => {
               label="insights"
               onClick={closeMobileMenu}
             />
+            <NavLink
+              component={RouterNavLink}
+              to="/create"
+              label="create"
+              onClick={closeMobileMenu}
+            />
+            <NavLink
+              component={RouterNavLink}
+              to="/migrate"
+              label="migrate presets"
+              onClick={closeMobileMenu}
+            />
+            <NavLink
+              component={RouterNavLink}
+              to="/settings"
+              label="settings"
+              onClick={closeMobileMenu}
+            />
           </AppShell.Section>
           <AppShell.Section>
             <NavServerSummary />
@@ -235,6 +256,9 @@ const App = () => {
             <Route path="/debug" element={<DebugPage />} />
             <Route path="/apps" element={<AppsPage />} />
             <Route path="/insights" element={<InsightsPage />} />
+            <Route path="/migrate" element={<MigratePresetsPage />} />
+            <Route path="/create" element={<CreatePage />} />
+            <Route path="/settings" element={<SettingsPage />} />
           </Routes>
         </AppShell.Main>
       </AppShell>

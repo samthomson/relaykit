@@ -1,4 +1,28 @@
-// Nostr NIP-07 browser extension interface
+import { SimplePool } from 'nostr-tools/pool';
+import { PRESET_RELEASE_KIND } from '../../../shared/preset-events';
+
+/** A release coordinate (kind 30063, d = appId@version) may only ever hold one event:
+ * publishing it again would replace it. Versions are one-offs — refuse before signing. */
+export const releaseCoordinateTaken = async (
+  pubkey: string,
+  appId: string,
+  version: string,
+  relays: string[],
+): Promise<boolean> => {
+  const pool = new SimplePool();
+  try {
+    const existing = await pool.querySync(relays, {
+      kinds: [PRESET_RELEASE_KIND],
+      authors: [pubkey],
+      '#d': [`${appId}@${version}`],
+    });
+    return existing.length > 0;
+  } finally {
+    pool.close(relays);
+  }
+};
+
+ // Nostr NIP-07 browser extension interface
 declare global {
   interface Window {
     nostr?: {

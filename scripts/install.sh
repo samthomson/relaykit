@@ -68,6 +68,7 @@ case "$OWNER_NPUB" in npub1*) ;; *) echo "Error: OWNER_NPUB must start with npub
 # sign in with the same credentials the account was created with.
 JWT_SECRET="$(env_val JWT_SECRET)"; [ -n "$JWT_SECRET" ] && [ "$JWT_SECRET" != "your-secret-here" ] || JWT_SECRET="$(openssl rand -base64 32)"
 ADMIN_PASSWORD="${ADMIN_PASSWORD:-$(env_val ADMIN_PASSWORD)}"
+BETTER_AUTH_SECRET="$(env_val BETTER_AUTH_SECRET)"; [ -n "$BETTER_AUTH_SECRET" ] && [ "$BETTER_AUTH_SECRET" != "generate-with-openssl-rand-base64-32" ] || BETTER_AUTH_SECRET="$(openssl rand -base64 32)"
 ADMIN_PASSWORD="${ADMIN_PASSWORD:-$(openssl rand -base64 18)}"
 DEPLOY_HOST="$(env_val DEPLOY_HOST)"
 DEPLOY_PATH="$(env_val DEPLOY_PATH)"
@@ -75,6 +76,7 @@ DEPLOY_PATH="$(env_val DEPLOY_PATH)"
 # Write .env (preserving deploy settings if present)
 {
   echo "JWT_SECRET=$JWT_SECRET"
+  echo "BETTER_AUTH_SECRET=$BETTER_AUTH_SECRET"
   echo "RELAYKIT_HOST=$RELAYKIT_HOST"
   echo "OWNER_NPUB=$OWNER_NPUB"
   echo "ADMIN_PASSWORD=$ADMIN_PASSWORD"
