@@ -1349,6 +1349,8 @@ export const ServiceDetailsContent = (props: ServiceDetailsContentProps) => {
                 <Tabs.Tab value="preset" style={getTabStyle(section === 'preset')}>preset info</Tabs.Tab>
               )}
               <Tabs.Tab value="dns" style={getTabStyle(section === 'dns')}>dns</Tabs.Tab>
+              <Tabs.Tab value="insights" style={getTabStyle(section === 'insights')}>insights</Tabs.Tab>
+              <Tabs.Tab value="logs" style={getTabStyle(section === 'logs')}>logs</Tabs.Tab>
             </Tabs.List>
             <Box
               style={{
