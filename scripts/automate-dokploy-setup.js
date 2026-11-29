@@ -56,13 +56,22 @@ const main = async () => {
     throw new Error(`could not resolve an organization for the system account: ${JSON.stringify(orgPayload).slice(0, 200)}`)
   }
 
-  // Create the bootstrap key, scoped to that organization.
-  const keyRes = await fetch(`${DOKPLOY_URL}/api/auth/api-key/create`, {
+  // Create the bootstrap key via dokploy's own tRPC (their UI path). The public
+  // better-auth endpoint can't set rate limiting (server-only property) and its default
+  // is 10 requests/day — which the app burns in one page load. This route accepts
+  // rateLimitEnabled:false.
+  const keyRes = await fetch(`${DOKPLOY_URL}/api/trpc/user.createApiKey`, {
     method: 'POST',
     headers: authed,
-    body: JSON.stringify({ name: 'relaykit', metadata: { organizationId: organization.id } }),
+    body: JSON.stringify({
+      json: {
+        name: 'relaykit',
+        metadata: { organizationId: organization.id },
+        rateLimitEnabled: false,
+      },
+    }),
   })
-  const keyBody = await keyRes.json().catch(() => null)
+  const keyBody = (await keyRes.json().catch(() => null))?.result?.data?.json
   if (!keyRes.ok || !keyBody?.key) {
     throw new Error(`api-key creation failed: HTTP ${keyRes.status} ${JSON.stringify(keyBody).slice(0, 200)}`)
   }

@@ -89,6 +89,8 @@ echo "✓ wrote .env (owner=$OWNER_NPUB, domain=$RELAYKIT_HOST)"
 docker network inspect dokploy-network >/dev/null 2>&1 || docker network create dokploy-network
 
 echo "Starting RelayKit (prod)..."
+docker compose --profile prod up -d
+
 echo "Waiting for Dokploy..."
 until curl -sf http://localhost:3020/ > /dev/null 2>&1; do sleep 2; done
 

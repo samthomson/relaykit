@@ -177,6 +177,7 @@ services:
       - traefik.http.services.relaykit.loadbalancer.server.port=4000
     networks:
       default: null
+      dokploy-network: null
       relaykit-network: null
     profiles:
       - prod
