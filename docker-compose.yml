@@ -20,17 +20,6 @@ services:
       timeout: 5s
       retries: 5
 
-  dokploy-redis:
-    image: redis:7-alpine
-    restart: unless-stopped
-    volumes:
-      - redis_data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
-
   dokploy:
     # Pinned per relaykit release (see app/version.json); bump deliberately with release testing.
     image: dokploy/dokploy:v0.31.0
@@ -48,8 +37,6 @@ services:
       - relaykit-network
     depends_on:
       dokploy-postgres:
-        condition: service_healthy
-      dokploy-redis:
         condition: service_healthy
 
   # Traefik - different config per environment
@@ -213,7 +200,6 @@ services:
 
 volumes:
   postgres_data:
-  redis_data:
   dokploy_data:
   relaykit_data:
   hello_world_data:

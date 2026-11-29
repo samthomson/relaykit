@@ -14,12 +14,8 @@ services:
       dokploy-postgres:
         condition: service_healthy
         required: true
-      dokploy-redis:
-        condition: service_healthy
-        required: true
     environment:
       - DATABASE_URL=postgresql://dokploy:dokploy_secret@dokploy-postgres:5432/dokploy
-      - REDIS_URL=redis://dokploy-redis:6379
       - BETTER_AUTH_SECRET=${BETTER_AUTH_SECRET}
     image: dokploy/dokploy:v0.31.0
     networks:
@@ -65,24 +61,6 @@ services:
     volumes:
       - source: postgres_data
         target: /var/lib/postgresql/data
-        type: volume
-        volume: {}
-  dokploy-redis:
-    healthcheck:
-      interval: 5s
-      retries: 5
-      test:
-        - CMD
-        - redis-cli
-        - ping
-      timeout: 5s
-    image: redis:7-alpine
-    networks:
-      default: null
-    restart: unless-stopped
-    volumes:
-      - source: redis_data
-        target: /data
         type: volume
         volume: {}
   dokploy-traefik-prod:
@@ -198,5 +176,4 @@ volumes:
   dokploy_data: {}
   hello_world_data: {}
   postgres_data: {}
-  redis_data: {}
   relaykit_data: {}
