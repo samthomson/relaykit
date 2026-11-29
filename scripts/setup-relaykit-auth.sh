@@ -53,18 +53,23 @@ if [ -z "$BOOTSTRAP_KEY" ]; then
 
   echo "Creating RelayKit system account in Dokploy..."
 
-  # Register via Better-Auth endpoint
-  REGISTER_RESPONSE=$(curl -s -X POST "$DOKPLOY_BASE_URL/api/auth/sign-up/email" \
+  # Register via Better-Auth endpoint (a re-run on an already-provisioned instance
+  # must continue, not die).
+  REGISTER_CODE=$(curl -s -o /tmp/relaykit-register.json -w '%{http_code}' -X POST "$DOKPLOY_BASE_URL/api/auth/sign-up/email" \
     -H "Content-Type: application/json" \
-    -d "{\"email\":\"$SYSTEM_EMAIL\",\"password\":\"$SYSTEM_PASSWORD\",\"name\":\"System\",\"lastName\":\"User\"}" \
-    2>&1)
+    -H "Origin: $DOKPLOY_BASE_URL" \
+    -d "{\"email\":\"$SYSTEM_EMAIL\",\"password\":\"$SYSTEM_PASSWORD\",\"name\":\"System\",\"lastName\":\"User\"}")
 
-  if echo "$REGISTER_RESPONSE" | grep -qiE "error"; then
-    echo "⚠ Registration failed: $REGISTER_RESPONSE"
+  if [ "$REGISTER_CODE" != "200" ] && ! grep -qi 'already exist' /tmp/relaykit-register.json; then
+    echo "⚠ Registration failed (HTTP $REGISTER_CODE): $(cat /tmp/relaykit-register.json)"
     exit 1
   fi
+  if [ "$REGISTER_CODE" = "200" ]; then
+    echo "✓ System account created"
+  else
+    echo "✓ System account already exists"
+  fi
 
-  echo "✓ System account created"
   echo "Email: $SYSTEM_EMAIL"
   echo "Password: $SYSTEM_PASSWORD"
   echo ""
@@ -74,9 +79,9 @@ if [ -z "$BOOTSTRAP_KEY" ]; then
   docker compose exec -T dokploy-postgres psql -U dokploy -d dokploy -c "UPDATE \"user\" SET role = 'admin' WHERE email = '$SYSTEM_EMAIL';" > /dev/null 2>&1
   echo "✓ User promoted to admin"
 
-  # Run browser automation to generate API key
+  # Provision the bootstrap API key (pure REST, no browser)
   echo ""
-  echo "Automating API key generation via browser..."
+  echo "Provisioning API key..."
   docker compose exec -T -e SYSTEM_EMAIL="$SYSTEM_EMAIL" -e SYSTEM_PASSWORD="$SYSTEM_PASSWORD" -e OWNER_NPUB="$OWNER_NPUB" "$RELAYKIT_SERVICE" node /app/scripts/automate-dokploy-setup.js
 
   BOOTSTRAP_KEY=$(docker compose exec -T "$RELAYKIT_SERVICE" sh -lc "cat /app/.relaykit/bootstrap-key" | tr -d '\r\n')

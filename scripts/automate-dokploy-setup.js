@@ -1,175 +1,80 @@
 #!/usr/bin/env node
 
-const { chromium } = require('playwright');
+/**
+ * Provision relaykit's dokploy system account + bootstrap API key over better-auth's
+ * REST endpoints — no browser automation, so dokploy UI changes can't break installs.
+ *
+ * The account itself is created/promoted by setup-relaykit-auth.sh beforehand; this
+ * script signs in, scopes a fresh API key to the user's organization (dokploy's
+ * api-key middleware rejects organization-less keys), verifies the key against the
+ * admin API, and writes /app/.relaykit/{bootstrap-key,owner-npub}.
+ */
 
-async function setupDokploy() {
-  const email = process.env.SYSTEM_EMAIL;
-  const password = process.env.SYSTEM_PASSWORD;
-  const ownerNpub = process.env.OWNER_NPUB;
+const { writeFileSync, mkdirSync } = require('fs')
 
+const DOKPLOY_URL = process.env.DOKPLOY_URL || 'http://dokploy:3000'
+
+const main = async () => {
+  const email = process.env.SYSTEM_EMAIL
+  const password = process.env.SYSTEM_PASSWORD
+  const ownerNpub = process.env.OWNER_NPUB
   if (!email || !password || !ownerNpub) {
-    console.error('Missing required environment variables');
-    process.exit(1);
+    console.error('Missing required environment variables (SYSTEM_EMAIL, SYSTEM_PASSWORD, OWNER_NPUB)')
+    process.exit(1)
+  }
+  // Sign in as the system account and keep the session cookie. better-auth's CSRF check
+  // requires a same-origin Origin header — browsers send it automatically, node doesn't.
+  const origin = DOKPLOY_URL
+  const signInRes = await fetch(`${DOKPLOY_URL}/api/auth/sign-in/email`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: origin },
+    body: JSON.stringify({ email, password }),
+  })
+  if (!signInRes.ok) {
+    throw new Error(`sign-in failed: HTTP ${signInRes.status} ${(await signInRes.text()).slice(0, 200)}`)
+  }
+  const cookie = (signInRes.headers.getSetCookie?.() ?? [])
+    .map((c) => c.split(';')[0])
+    .join('; ')
+  if (!cookie) throw new Error('sign-in returned no session cookie')
+  const authed = { 'Content-Type': 'application/json', Cookie: cookie, Origin: origin }
+
+  // The API key must carry an organizationId — dokploy rejects org-less keys outright.
+  // Organizations live in dokploy's own tRPC (query → GET with a superjson input).
+  const orgRes = await fetch(`${DOKPLOY_URL}/api/trpc/organization.all?input=${encodeURIComponent('{"json":null}')}`, {
+    headers: authed,
+  })
+  const orgPayload = await orgRes.json().catch(() => null)
+  const organization = orgPayload?.result?.data?.json?.[0]
+  if (!organization?.id) {
+    throw new Error(`could not resolve an organization for the system account: ${JSON.stringify(orgPayload).slice(0, 200)}`)
   }
 
-  console.log('Starting browser automation...');
-  const browser = await chromium.launch({ 
-    headless: true,
-    executablePath: '/usr/bin/chromium-browser',
-    args: ['--no-sandbox', '--disable-setuid-sandbox']
-  });
-  const context = await browser.newContext();
-  const page = await context.newPage();
-  
-
-  try {
-    // Navigate to Dokploy (use dokploy hostname from inside container)
-    const dokployUrl = process.env.DOKPLOY_URL || 'http://dokploy:3000';
-    console.log(`Navigating to Dokploy at ${dokployUrl}...`);
-    await page.goto(dokployUrl, { waitUntil: 'networkidle' });
-
-    // Check if we're on the register page or login page
-    const url = page.url();
-    console.log(`Current URL: ${url}`);
-    
-
-    if (url.includes('/register') || await page.locator('text=Register').first().isVisible({ timeout: 2000 }).catch(() => false)) {
-      console.log('On register page, filling registration form...');
-      
-      await page.fill('input[name="email"]', email);
-      await page.fill('input[name="password"]', password);
-      await page.fill('input[name="confirmPassword"]', password);
-      await page.click('button[type="submit"]');
-      await page.waitForTimeout(3000);
-      
-      console.log('✓ Registration completed');
-    } else if (url.includes('/login') || await page.locator('text=Login').first().isVisible({ timeout: 2000 }).catch(() => false)) {
-      console.log('Logging in...');
-      
-      // Wait a bit for the page to fully load
-      await page.waitForTimeout(2000);
-      
-      
-      await page.fill('input[name="email"]', email);
-      await page.fill('input[name="password"]', password);
-      
-      // Wait for any network requests to complete after clicking submit
-      await Promise.all([
-        page.waitForLoadState('networkidle'),
-        page.click('button[type="submit"]')
-      ]);
-      
-      const currentUrl = page.url();
-      
-      if (currentUrl.includes('/dashboard')) {
-        console.log('✓ Login successful');
-      } else {
-        console.error('Login failed - not redirected to dashboard');
-        await page.screenshot({ path: '/tmp/login-error.png' });
-        process.exit(1);
-      }
-    } else {
-      console.log('Already logged in');
-    }
-
-    // Navigate to profile page
-    console.log('Navigating to Profile page...');
-    await page.goto(`${dokployUrl}/dashboard/settings/profile`, { waitUntil: 'load', timeout: 30000 });
-    await page.waitForTimeout(2000);
-    
-    // Scroll down to API/CLI Keys section
-    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-    await page.waitForTimeout(1000);
-    
-    // Click Generate New Key button
-    console.log('Generating API key...');
-    const generateButton = page.locator('button:has-text("Generate New Key")').first();
-    
-    if (await generateButton.isVisible({ timeout: 5000 }).catch(() => false)) {
-      await generateButton.click();
-      await page.waitForTimeout(2000);
-      
-      // Find and fill the modal
-      const modal = page.locator('[role="dialog"]:has-text("Generate API Key")').first();
-      
-      // Fill name
-      const nameInput = modal.locator('input[name="name"]').first();
-      await nameInput.click({ force: true });
-      await nameInput.fill('RelayKit Bootstrap Key');
-      await page.waitForTimeout(500);
-      
-      // Select organization
-      await modal.evaluate(el => el.scrollTop = 0);
-      await page.waitForTimeout(500);
-      
-      const orgButton = modal.locator('button:has-text("Select organization")').first();
-      if (await orgButton.isVisible({ timeout: 2000 }).catch(() => false)) {
-        await orgButton.click({ force: true });
-        await page.waitForTimeout(1000);
-        
-        const firstOrg = page.locator('[role="option"]').first();
-        if (await firstOrg.isVisible({ timeout: 3000 }).catch(() => false)) {
-          await firstOrg.click({ force: true });
-          await page.waitForTimeout(1000);
-        }
-      }
-      
-      // Scroll to Generate button and click
-      await modal.evaluate(el => el.scrollTop = el.scrollHeight);
-      await page.waitForTimeout(500);
-      
-      const modalGenerateButton = modal.locator('button:has-text("Generate")').last();
-      await modalGenerateButton.click({ force: true });
-      await page.waitForTimeout(5000);
-      
-      // Look for success modal
-      const successModal = page.locator('[role="dialog"]:has-text("API Key Generated Successfully")').first();
-      
-      if (await successModal.isVisible({ timeout: 5000 }).catch(() => false)) {
-        // Get all text content and extract the API key
-        const modalText = await successModal.textContent();
-        const cleanText = modalText.replace(/Copy to Clipboard|Close|Copy/g, '');
-        const match = cleanText.match(/[a-zA-Z0-9]{50,}/);
-        
-        if (match) {
-          const apiKey = match[0].trim();
-          
-          // Save API key to file
-          const { writeFileSync } = require('fs');
-          writeFileSync('/app/.relaykit/bootstrap-key', apiKey);
-          
-          // Save owner npub
-          writeFileSync('/app/.relaykit/owner-npub', ownerNpub.trim());
-          
-          console.log('✓ API key generated and saved');
-          console.log('✓ Owner npub saved');
-          console.log('');
-          console.log('✓ Setup complete! Access RelayKit at http://your-server-ip:4000');
-        } else {
-          console.error('Could not extract API key from modal');
-          process.exit(1);
-        }
-      } else {
-        console.error('Success modal did not appear');
-        await page.screenshot({ path: '/tmp/error.png' });
-        process.exit(1);
-      }
-    } else {
-      console.error('Could not find Generate New Key button');
-      await page.screenshot({ path: '/tmp/error.png' });
-      process.exit(1);
-    }
-    
-  } catch (error) {
-    console.error('Error:', error.message);
-    await page.screenshot({ path: '/tmp/error.png' }).catch(() => {});
-    process.exit(1);
-  } finally {
-    await browser.close();
+  // Create the bootstrap key, scoped to that organization.
+  const keyRes = await fetch(`${DOKPLOY_URL}/api/auth/api-key/create`, {
+    method: 'POST',
+    headers: authed,
+    body: JSON.stringify({ name: 'relaykit', metadata: { organizationId: organization.id } }),
+  })
+  const keyBody = await keyRes.json().catch(() => null)
+  if (!keyRes.ok || !keyBody?.key) {
+    throw new Error(`api-key creation failed: HTTP ${keyRes.status} ${JSON.stringify(keyBody).slice(0, 200)}`)
   }
+
+  // Verify the key actually authenticates the admin API before calling this a success.
+  const probe = await fetch(`${DOKPLOY_URL}/api/project.all`, { headers: { 'x-api-key': keyBody.key } })
+  if (!probe.ok) {
+    throw new Error(`generated key failed verification against /api/project.all: HTTP ${probe.status}`)
+  }
+
+  mkdirSync('/app/.relaykit', { recursive: true })
+  writeFileSync('/app/.relaykit/bootstrap-key', keyBody.key)
+  writeFileSync('/app/.relaykit/owner-npub', ownerNpub.trim())
+  console.log('✓ API key generated, verified, and saved')
+  console.log('✓ Owner npub saved')
 }
 
-setupDokploy().catch(error => {
-  console.error('Fatal error:', error);
-  process.exit(1);
-});
+main().catch((error) => {
+  console.error('Fatal error:', error.message)
+  process.exit(1)
+})
