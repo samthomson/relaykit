@@ -7,7 +7,7 @@ import { BlossomServersField } from './PresetFieldInputs';
 import { checkNostrExtension, signNostrEvent } from '../lib/nostr';
 
 const MAX_ICON_DIM = 256
-const UPLOAD_AUTH_KIND = 24233 // NIP-24242 / BUD-02 upload authorization
+const UPLOAD_AUTH_KIND = 24242 // BUD-02/BUD-11 upload authorization
 
 /** Compress to ≤256×256 webp for catalog display. Returns the original if the browser can't encode webp. */
 const compressImage = async (input: File): Promise<File> => {
@@ -85,7 +85,7 @@ export const IconUploaderModal = ({
         },
         body: payload,
       });
-      if (!res.ok) throw new Error(`${target} answered ${res.status}`);
+      if (!res.ok) throw new Error(`${target} answered ${res.status}${res.headers.get('x-reason') ? `: ${res.headers.get('x-reason')}` : ''}`);
       const body = (await res.json()) as { url?: string; blob?: { url?: string } };
       const url = body.url ?? body.blob?.url ?? `${target.replace(/\/$/, '')}/${x}`;
       toast.success(`icon uploaded (${(payload.size / 1024).toFixed(0)}kb)`);
@@ -138,7 +138,7 @@ export const IconUploaderModal = ({
             sign + upload
           </Button>
         </Group>
-        <Text size="xs" c="dimmed">upload is authorized with a kind 24233 event signed by your browser key.</Text>
+        <Text size="xs" c="dimmed">upload is authorized with a kind 24242 event signed by your browser key.</Text>
       </Stack>
     </Modal>
   );
