@@ -81,7 +81,7 @@ export const CreatePage = () => {
           trpc.getCatalogSettings.query(),
           trpc.presetCatalog.query().catch(() => null),
         ]);
-        setCatalogRelays([...new Set([...settings.defaultRelays, ...settings.localRelays])]);
+        setCatalogRelays(settings.relays);
         setCatalogPresets(
           (catalog?.presets ?? []).map((p: CatalogEntry) => ({
             id: p.id,

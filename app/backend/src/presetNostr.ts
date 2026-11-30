@@ -10,7 +10,7 @@ import { verifyEvent } from 'nostr-tools/pure'
 import { nip19 } from 'nostr-tools'
 import { pool, verifiedEvents } from './nostr'
 import { getRelaykitSettings } from './settings'
-import { DEFAULT_CATALOG_RELAYS, PRESET_CATALOG_TTL_MS } from './constants'
+import { PRESET_CATALOG_TTL_MS } from './constants'
 import {
   PRESET_APP_KIND,
   PRESET_RELEASE_KIND,
@@ -35,12 +35,13 @@ type CatalogCache = {
 
 let cache: CatalogCache | null = null
 
-export const getCatalogRelays = async (): Promise<string[]> => {
-  const relays = new Set(DEFAULT_CATALOG_RELAYS)
-  for (const url of getRelaykitSettings().catalogRelays) {
-    if (/^wss?:\/\//.test(url)) relays.add(url)
-  }
-  return [...relays]
+export const getCatalogRelays = async (): Promise<string[]> =>
+  getRelaykitSettings().catalogRelays.filter((url) => /^wss?:\/\//.test(url))
+
+
+/** Drop the cached catalog so a relay-list change takes effect on the next fetch. */
+export const resetCatalogCache = (): void => {
+  cache = null
 }
 
 

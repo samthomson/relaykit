@@ -10,12 +10,12 @@ const DATA_DIR = process.env.RELAYKIT_DATA_DIR ?? '/app/.relaykit'
 const DB_FILE = path.join(DATA_DIR, 'settings.sqlite')
 
 export type RelaykitSettings = {
-  /** extra relays (beyond DEFAULT_CATALOG_RELAYS) the nostr preset catalog is fetched from */
+  /** relays the nostr preset catalog is fetched from and published to — fully user-managed, seeded with relaykit's relay */
   catalogRelays: string[]
 }
 
 const DEFAULTS: RelaykitSettings = {
-  catalogRelays: [],
+  catalogRelays: ['wss://relay.relayk.it'],
 }
 
 let db: DatabaseSync | null = null

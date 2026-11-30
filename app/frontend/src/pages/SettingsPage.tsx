@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Badge, Button, Group, Stack, Text } from '@mantine/core';
+import { Button, Group, Stack, Text } from '@mantine/core';
 import { RubixLoader, RubixLoaderColor } from '@samthomson/rubix-loader';
 import { toast } from 'sonner';
 import { trpc } from '../trpc';
@@ -19,7 +19,7 @@ export const SettingsPage = () => {
     try {
       const result = await trpc.getCatalogSettings.query();
       setSettings(result);
-      setRelayText(result.localRelays.join(','));
+      setRelayText(result.relays.join(','));
       setError(null);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : String(e));
@@ -74,17 +74,12 @@ export const SettingsPage = () => {
 
       <FormSection
         title="catalog relays"
-        description="local to this instance — where the nostr preset catalog is fetched from. relaykit's own relay is always included."
+        description="fully yours — where the nostr preset catalog is fetched from and published to. seeded with relaykit's relay; add, edit or remove freely."
       >
         <Stack gap="sm">
-          <Group gap="xs">
-            {settings.defaultRelays.map((relay) => (
-              <Badge key={relay} variant="light" color="relaykit" size="sm">{relay}</Badge>
-            ))}
-          </Group>
           <RelaysField
-            label="extra catalog relays"
-            description="saved on this relaykit instance — nothing is published. your nip-65 read relays are offered as suggestions."
+            label="catalog relays"
+            description="saved on this relaykit instance — nothing is published here. your nip-65 read relays are offered as suggestions."
             extraKnownUrls={settings.relaySuggestions}
             value={relayText}
             onChange={setRelayText}

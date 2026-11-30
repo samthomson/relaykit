@@ -8,7 +8,6 @@ import { requireAuth, AuthContext } from './auth/middleware'
 import { getBootstrapKey, setBootstrapKey, getOwnerNpub } from './db'
 import { getRelaykitSettings, updateRelaykitSettings } from './settings'
 import {
-  DEFAULT_CATALOG_RELAYS,
   DOKPLOY_URL,
   DEFAULT_PROJECT_NAME,
   SERVER_INSIGHTS,
@@ -39,7 +38,7 @@ import { RELAYKIT_UPDATE_CHANNELS, type RelaykitUpdateChannel } from './constant
 import { isNpanelType } from '../../shared/serviceType'
 import { applyNsiteHostnameToEnv, finalizeNsiteRouterEnv, normalizeNpanelNip05UsersEnv, normalizeVisitorHost, NPANEL_NIP05_USERS_ENV_KEY } from '../../shared/nsite'
 import { createServerInsightsCollector, trimInsightPointsToWindow, type ServiceInsightsResponse } from '../../shared/insights'
-import { checkForUpdate, getNostrCatalog, getReleaseEventById, getReleaseVersionsByAuthor, getReleasesFor, resolveCatalogPreset, type PresetUpdate } from './presetNostr'
+import { checkForUpdate, getNostrCatalog, getReleaseEventById, getReleaseVersionsByAuthor, getReleasesFor, resetCatalogCache, resolveCatalogPreset, type PresetUpdate } from './presetNostr'
 import { fetchNip65Relays } from './nostr'
 import { PRESET_ENV_KEYS, comparePresetVersions, parsePresetMetadata, parseReleaseEvent, resolvePreset, type PresetField, type PresetMetadata, type PresetUpdateDiff, type ResolvedPreset } from '../../shared/preset-events'
 
@@ -2037,9 +2036,8 @@ export const appRouter = router({
       const ownerNpub = await getOwnerNpub()
       return {
         ownerNpub,
-        defaultRelays: DEFAULT_CATALOG_RELAYS,
-        localRelays: getRelaykitSettings().catalogRelays,
-        relaySuggestions: ownerNpub ? await fetchNip65Relays(ownerNpub, DEFAULT_CATALOG_RELAYS) : [],
+        relays: getRelaykitSettings().catalogRelays,
+        relaySuggestions: ownerNpub ? await fetchNip65Relays(ownerNpub, getRelaykitSettings().catalogRelays) : [],
       }
     }),
 
@@ -2049,6 +2047,7 @@ export const appRouter = router({
     .mutation(async ({ input }) => {
       const clean = [...new Set(input.relays.map((r) => r.trim()).filter((r) => /^wss?:\/\//.test(r)))]
       const next = updateRelaykitSettings({ catalogRelays: clean })
+      resetCatalogCache()
       return { success: true, relays: next.catalogRelays }
     }),
   /** Deploy a custom (authored in-app) service: metadata rides the compose env, no preset dir or event needed. */

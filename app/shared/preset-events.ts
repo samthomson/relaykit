@@ -171,8 +171,8 @@ export type ExtraFile = { name: string; content: string }
 export type PresetUpdatesByComposeId = Record<string, PresetUpdateStatus>
 
 
-/** getCatalogSettings response — identity + the local catalog relay list (NIP-65 as suggestions). */
-export type CatalogSettings = { ownerNpub: string | null; defaultRelays: string[]; localRelays: string[]; relaySuggestions: string[] }
+/** getCatalogSettings response — identity + the instance's user-managed catalog relay list (NIP-65 as suggestions). */
+export type CatalogSettings = { ownerNpub: string | null; relays: string[]; relaySuggestions: string[] }
 /** getPresetUpdateDiff response — running compose vs the new release's compose template. */
 export type PresetUpdateDiff = { current: string; next: string; newVersion: string; notes: string }
 
