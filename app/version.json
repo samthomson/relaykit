@@ -1,5 +1,5 @@
 {
-  "version": "1.1.0",
+  "version": "1.1.1",
   "dokployVersion": "0.31.0",
-  "notes": "the sidebar is now grouped — services, apps and create sit together, with insights, settings and debug under system."
+  "notes": "catalog relays are now fully yours to manage in settings — relaykit's relay is just the default, no longer forced."
 }

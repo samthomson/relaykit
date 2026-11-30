@@ -1,5 +1,8 @@
 # changelog
 
+## 1.1.1 — 2026-11-30
+catalog relays are now fully user-managed in settings — relaykit's relay is the seed default, not a forced entry; relay changes apply instantly.
+
 ## 1.1.0 — 2026-11-30
 the sidebar is now grouped: services, apps and create together, insights/settings/debug under system.
 
