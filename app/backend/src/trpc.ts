@@ -3,10 +3,8 @@ import { z } from 'zod'
 import { nip19 } from 'nostr-tools'
 import dns from 'dns/promises'
 import fs from 'fs/promises'
-import path from 'path'
-import http from 'http'
 import os from 'os'
-import { createAuthContext, requireAuth, AuthContext } from './auth/middleware'
+import { requireAuth, AuthContext } from './auth/middleware'
 import { getBootstrapKey, setBootstrapKey, getOwnerNpub } from './db'
 import { getRelaykitSettings, updateRelaykitSettings } from './settings'
 import {
@@ -16,7 +14,6 @@ import {
   SERVER_INSIGHTS,
   SERVICE_INSIGHTS,
   COMPOSE_PROJECT_LABEL,
-  VERSION_FILE_PATH,
 } from './constants'
 import {
   DOCKER_SOCKET_PATH,
@@ -36,7 +33,6 @@ import {
   readUpdateChannel,
   startSelfUpdate,
   writeUpdateChannel,
-  type RelaykitVersion,
   type RemoteVersion,
 } from './selfUpdate'
 import { RELAYKIT_UPDATE_CHANNELS, type RelaykitUpdateChannel } from './constants'
@@ -45,7 +41,7 @@ import { applyNsiteHostnameToEnv, finalizeNsiteRouterEnv, normalizeNpanelNip05Us
 import { createServerInsightsCollector, trimInsightPointsToWindow, type ServiceInsightsResponse } from '../../shared/insights'
 import { checkForUpdate, getNostrCatalog, getReleaseEventById, getReleaseVersionsByAuthor, getReleasesFor, resolveCatalogPreset, type PresetUpdate } from './presetNostr'
 import { fetchNip65Relays } from './nostr'
-import { PRESET_ENV_KEYS, comparePresetVersions, parsePresetFields, parsePresetMetadata, parseReleaseEvent, resolvePreset, type PresetField, type PresetMetadata, type PresetUpdateDiff, type ResolvedPreset } from '../../shared/preset-events'
+import { PRESET_ENV_KEYS, comparePresetVersions, parsePresetMetadata, parseReleaseEvent, resolvePreset, type PresetField, type PresetMetadata, type PresetUpdateDiff, type ResolvedPreset } from '../../shared/preset-events'
 
 const t = initTRPC.context<{ auth: AuthContext | null; noBootstrapKey?: boolean; host?: string }>().create()
 const serverInsightsCollector = createServerInsightsCollector(SERVER_INSIGHTS)
@@ -1131,7 +1127,7 @@ export const appRouter = router({
 
   listServices: protectedProcedure
     .input(z.void())
-    .query(async ({ ctx }) => {
+    .query(async () => {
     const projects = await dokployFetch('/api/project.all')
     const runningProjects = await getRunningComposeProjects()
     const services = []
@@ -1188,7 +1184,7 @@ export const appRouter = router({
           
           const domainKey = presetData.domainConfigKey ?? 'RELAY_HOST'
           const hostname =
-            isNpanelType(presetData.id)
+            isNpanelType(presetData.type)
               ? envVars.NSITE_ROUTER_HOST || envVars.NSITE_DOMAIN || envVars[domainKey]
               : envVars[domainKey]
           const composeDomains = (compose.domains || []) as { domainId: string; host: string }[]
@@ -1306,7 +1302,7 @@ export const appRouter = router({
     .input(z.object({
       composeId: z.string()
     }))
-    .mutation(async ({ input, ctx }) => {
+    .mutation(async ({ input }) => {
       await dokployFetch('/api/compose.stop', {
         method: 'POST',
         body: JSON.stringify({
@@ -1325,7 +1321,7 @@ export const appRouter = router({
     .input(z.object({
       composeId: z.string()
     }))
-    .mutation(async ({ input, ctx }) => {
+    .mutation(async ({ input }) => {
       await dokployFetch('/api/compose.start', {
         method: 'POST',
         body: JSON.stringify({
@@ -1352,7 +1348,7 @@ export const appRouter = router({
       // For npanel the editable domain IS the public visitor host. Persist it into env so
       // a later config save doesn't recompute the router host back to the long NIP-5A host.
       // Domain reconciliation (delete old / add canonical) is handled by syncServiceDomains.
-      if (isNpanelType(presetData.id)) {
+      if (isNpanelType(presetData.type)) {
         let envVars = parseServiceEnvVarsString(compose.env)
         envVars.NSITE_VISITOR_HOST = normalizeVisitorHost(input.newHost)
         if ((envVars.NSITE_PARENT_DOMAIN ?? '').trim()) envVars = applyNsiteHostnameToEnv(envVars)
@@ -1492,7 +1488,7 @@ export const appRouter = router({
         envVars[key] = coerceConfigValueToString(field, rawValue)
       }
 
-      if (isNpanelType(preset.id)) {
+      if (isNpanelType(preset.type)) {
         if ((envVars.NSITE_PARENT_DOMAIN ?? '').trim()) {
           envVars = applyNsiteHostnameToEnv(envVars)
         }
@@ -1846,7 +1842,7 @@ export const appRouter = router({
           [PRESET_ENV_KEYS.eventId]: resolvedPreset.source.eventId,
           [PRESET_ENV_KEYS.version]: resolvedPreset.source.version,
         }
-        if (isNpanelType(presetId)) {
+        if (isNpanelType(resolvedPreset.type)) {
           if (!(configForDeploy.NSITE_PARENT_DOMAIN ?? '').trim()) {
             throw new Error('Site domain is required (the suffix after the site label, e.g. relayk.it).')
           }
@@ -2008,7 +2004,7 @@ export const appRouter = router({
       newEnv[PRESET_ENV_KEYS.appId] = appId
       newEnv[PRESET_ENV_KEYS.eventId] = update.newEventId
       newEnv[PRESET_ENV_KEYS.version] = update.newVersion ?? ''
-      if (isNpanelType(appId)) {
+      if (isNpanelType(resolved.type)) {
         if ((newEnv.NSITE_PARENT_DOMAIN ?? '').trim()) newEnv = applyNsiteHostnameToEnv(newEnv)
         newEnv = finalizeNsiteRouterEnv(newEnv)
         newEnv[NPANEL_NIP05_USERS_ENV_KEY] = normalizeNpanelNip05UsersEnv(newEnv[NPANEL_NIP05_USERS_ENV_KEY] ?? '')

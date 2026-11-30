@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { Stack, Paper, Title, Text, Anchor, Button, Box, Group, rem } from '@mantine/core'
+import { Stack, Paper, Title, Text, Anchor, Button, Box, rem } from '@mantine/core'
 import { RubixLoader, RubixLoaderColor } from '@samthomson/rubix-loader'
 import { useAuth } from '../contexts/AuthContext'
 

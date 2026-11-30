@@ -1,5 +1,8 @@
 # changelog
 
+## 1.0.3 — 2026-11-30
+npanel services keep their site-domain behavior consistent across edits and updates; code cleanup — the whole codebase typechecks clean again.
+
 ## 1.0.2 — 2026-11-30
 updates now tidy up after themselves — nothing removed from relaykit leaves stray containers or data on your disk.
 

@@ -358,7 +358,7 @@ const AddServiceButton = ({
   const handleSelectPreset = (preset: any) => {
     setPickerOpen(false);
     setSelectedPreset(preset);
-    const isNsite = isNpanelType(preset.id);
+    const isNsite = isNpanelType(preset.type);
     const defaults = isNsite
       ? buildNsiteDeployDefaults(preset, npub)
       : Object.fromEntries(
@@ -376,7 +376,7 @@ const AddServiceButton = ({
     setLoading(true);
     setDeployResult(null);
     try {
-      const isNsite = isNpanelType(selectedPreset.id);
+      const isNsite = isNpanelType(selectedPreset.type);
       const config = isNsite ? prepareNsiteConfigForSave(payload.config) : payload.config;
       await trpc.deployService.mutate({
         source: selectedPreset.source,
@@ -1950,7 +1950,7 @@ const DeployModal = ({
     return acc;
   }, {});
   const groupNames = Object.keys(byGroup);
-  const isNsite = isNpanelType(preset.id);
+  const isNsite = isNpanelType(preset.type);
   const form = useForm<Record<string, string>>({
     initialValues: { environmentId: initialEnvironmentId || '', ...initialConfig },
     validateInputOnChange: true,

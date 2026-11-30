@@ -1,5 +1,5 @@
 {
-  "version": "1.0.2",
+  "version": "1.0.3",
   "dokployVersion": "0.31.0",
-  "notes": "updates now tidy up after themselves — nothing removed from relaykit leaves stray containers or data on your disk."
+  "notes": "npanel services keep their site-domain behavior consistent across edits and updates."
 }
