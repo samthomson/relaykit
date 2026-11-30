@@ -1,5 +1,5 @@
 {
-  "version": "1.0.3",
+  "version": "1.1.0",
   "dokployVersion": "0.31.0",
-  "notes": "npanel services keep their site-domain behavior consistent across edits and updates."
+  "notes": "the sidebar is now grouped — services, apps and create sit together, with insights, settings and debug under system."
 }

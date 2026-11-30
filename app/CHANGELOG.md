@@ -1,5 +1,8 @@
 # changelog
 
+## 1.1.0 — 2026-11-30
+the sidebar is now grouped: services, apps and create together, insights/settings/debug under system.
+
 ## 1.0.3 — 2026-11-30
 npanel services keep their site-domain behavior consistent across edits and updates; code cleanup — the whole codebase typechecks clean again.
 
