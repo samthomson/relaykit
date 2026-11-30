@@ -197,7 +197,8 @@ const extractFileFromImage = async (imageRef: string, containerPath: string): Pr
  * Run the stack update for the container running this backend (or an explicit container, for
  * verification): pulls the release-channel image, extracts its bundled release.yml onto the
  * shared data volume, then starts a detached docker:cli helper (outlives this container's
- * death) that runs `docker compose up -d --pull always` against the release.yml.
+ * death) that runs `docker compose up -d --pull always --remove-orphans` against the release.yml
+ * (orphans = services dropped from the file, e.g. a removed redis — containers only, never volumes).
  */
 export const startSelfUpdate = async (
   selfContainerId: string = os.hostname(),
@@ -238,10 +239,18 @@ export const startSelfUpdate = async (
   const releaseYml = await extractFileFromImage(updateRef, '/app/release.yml')
   await fs.writeFile(path.join('/app/.relaykit', 'release.yml'), releaseYml, 'utf-8')
 
+  // The helper reconciles the whole stack: `up` recreates/starts defined services and drops
+  // orphan containers (--remove-orphans), then dead volumes of this project (created by a
+  // service the file no longer defines, e.g. a removed redis) are pruned — but only when no
+  // container at all references them, so stopped-but-kept services keep their data.
+  const composeCmd = `docker compose -p ${project} -f /release/release.yml --profile prod up -d --pull always --remove-orphans || exit 1`
+  const volumeSweep =
+    `for v in $(docker volume ls -q --filter "label=com.docker.compose.project=${project}"); do ` +
+    `docker ps -aq --filter "volume=$v" | grep -q . || docker volume rm "$v"; done`
   const helperConfig = {
     Image: RELAYKIT_UPDATE_HELPER_IMAGE,
     Labels: { 'relaykit.role': 'update-helper' },
-    Cmd: ['docker', 'compose', '-p', project, '-f', '/release/release.yml', '--profile', 'prod', 'up', '-d', '--pull', 'always'],
+    Cmd: ['sh', '-c', `${composeCmd}; ${volumeSweep}; exit 0`],
     Env: [
       `RELAYKIT_IMAGE=${updateRef}`,
       `JWT_SECRET=${process.env.JWT_SECRET ?? ''}`,

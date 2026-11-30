@@ -1,6 +1,6 @@
 # GENERATED from docker-compose.yml by scripts/gen-release-yml.sh — do not edit by hand.
 # Prod-only stack definition baked into the relaykit image; applied by the in-UI self-update
-# (docker compose -p <project> -f release.yml --profile prod up -d --pull always).
+# (docker compose -p <project> -f release.yml --profile prod up -d --pull always --remove-orphans).
 networks:
   dokploy-network:
     external: true

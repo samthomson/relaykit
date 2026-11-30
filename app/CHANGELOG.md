@@ -1,5 +1,8 @@
 # changelog
 
+## 1.0.2 — 2026-11-30
+updates now tidy up after themselves — nothing removed from relaykit leaves stray containers or data on your disk.
+
 ## 1.0.1 — 2026-11-30
 the preset catalog is now the only source for services — the temporary migration worksheet and bundled preset folders are gone.
 

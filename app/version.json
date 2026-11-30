@@ -1,5 +1,5 @@
 {
-  "version": "1.0.1",
+  "version": "1.0.2",
   "dokployVersion": "0.31.0",
-  "notes": "cleanup release: the preset catalog is now the only place services come from — the temporary migration worksheet is gone."
+  "notes": "updates now tidy up after themselves — nothing removed from relaykit leaves stray containers or data on your disk."
 }
