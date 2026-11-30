@@ -64,7 +64,6 @@ COPY app/version.json ./version.json
 COPY app/release.yml ./release.yml
 COPY app/CHANGELOG.md ./CHANGELOG.md
 COPY app/backend ./backend
-COPY app/presets ./presets
 COPY app/shared ./shared
 COPY --from=builder /build/frontend/dist ./frontend/dist
 
