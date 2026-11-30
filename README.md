@@ -186,12 +186,10 @@ RelayKit has two domain flows: **create a service (with domain in one go)** and 
 | **Change domain** (edit existing service) | `domain.delete` → `domain.create` → `compose.redeploy` |
 
 **Presets:**
-- Each service has a folder in `/app/presets/`
-- `docker-compose.yml` = standard Docker Compose file using `${ENV_VAR}` syntax
-- `metadata.json` = service info (name, description, required config fields)
-- Backend collects config from user and passes as env vars to Dokploy's API
-- Users can update env vars later without redeploying
-- For routing: metadata must include `serviceName` (compose service name) and `internalPort`. Certificate type ("No SSL" for local, "Let's Encrypt" for prod) is chosen in the deploy modal and can be edited per service in the UI; editing a domain triggers redeploy.
+- Services come from the nostr preset catalog (NIP-82: kind 32267 listing + 30063 release events, see `docs/preset-events.md`), merged into the add-service picker alongside locally authored custom services.
+- A release's `docker-compose.yml` uses `${ENV_VAR}` syntax; the backend collects config from the user and passes it as env vars to Dokploy's API.
+- Users can update env vars later without redeploying; nostr-installed services get update badges with a diff before applying.
+- For routing: a release must include `serviceName` (compose service name) and `internalPort`. Certificate type ("No SSL" for local, "Let's Encrypt" for prod) is chosen in the deploy modal and can be edited per service in the UI; editing a domain triggers redeploy.
 - For unique data per instance: use `{{DEPLOY_SUFFIX}}` in volume names in the compose file; the backend replaces it at deploy time so each deployment gets its own volumes.
 
 **State:**

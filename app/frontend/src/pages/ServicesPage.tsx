@@ -331,18 +331,16 @@ const AddServiceButton = ({
     let alive = true;
     (async () => {
       try {
-        const [presetsResult, projectsResult, catalogResult] = await Promise.all([
-          trpc.listPresets.query(undefined),
+        const [projectsResult, catalogResult] = await Promise.all([
           trpc.listProjects.query(),
           trpc.presetCatalog.query().catch((e: unknown) => {
             if (alive) setCatalogError(e instanceof Error ? e.message : String(e));
             return null;
           }),
         ]);
-        // transition: bundled + nostr both shown, even on id collisions — the nostr entry is the migrated one
-        const nostrPresets = (catalogResult?.presets ?? []).map(toPickerPreset);
-        setPresets([...presetsResult.presets, ...nostrPresets]);
-        setInstanceHost(presetsResult.instanceHost);
+        const presets = (catalogResult?.presets ?? []).map(toPickerPreset);
+        setPresets(presets);
+        setInstanceHost(catalogResult?.instanceHost ?? null);
         setEnvironments(
           projectsResult.flatMap((p: any) =>
             p.environments.map((e: any) => ({ environmentId: e.environmentId, label: `${p.name} → ${e.name}` })),
@@ -381,10 +379,9 @@ const AddServiceButton = ({
       const isNsite = isNpanelType(selectedPreset.id);
       const config = isNsite ? prepareNsiteConfigForSave(payload.config) : payload.config;
       await trpc.deployService.mutate({
-        presetId: selectedPreset.id,
+        source: selectedPreset.source,
         config,
         environmentId: payload.environmentId || undefined,
-        ...(selectedPreset.source ? { source: selectedPreset.source } : {}),
       });
       toast.success('Service deployment started!');
       setDeployModalOpen(false);
@@ -403,7 +400,7 @@ const AddServiceButton = ({
     // force a fresh catalog fetch so freshly published presets appear immediately
     trpc.presetCatalog.query({ refresh: true })
       .then((catalog) => {
-        setPresets((prev) => [...prev.filter((p) => !p.source), ...catalog.presets.map(toPickerPreset)]);
+        setPresets(catalog.presets.map(toPickerPreset));
         setCatalogError(null);
       })
       .catch((e: unknown) => setCatalogError(e instanceof Error ? e.message : String(e)));

@@ -34,7 +34,7 @@ export const DomainField = ({
   description?: string;
   required?: boolean;
   subdomain?: string;
-  /** Instance domain as configured at install time (RELAYKIT_HOST); comes with listPresets. */
+  /** Instance domain as configured at install time (RELAYKIT_HOST); comes with presetCatalog. */
   instanceHost?: string | null;
   value: string;
   onChange: (value: string) => void;

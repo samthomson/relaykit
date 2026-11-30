@@ -132,24 +132,6 @@ export type ResolvedPreset = {
 
 // ---------- events (nostr-tools Event shape, re-declared to avoid importing nostr-tools in shared) ----------
 
-/** Migration worksheet entry (temp): every field value needed to republish a bundled preset as nostr events. */
-export type BundledPresetMigration = {
-  id: string
-  name: string
-  type: string | null
-  emoji: string | null
-  summary: string | null
-  repository: string | null
-  version: string
-  compose: string
-  extraFiles: Record<string, string>
-  serviceName: string
-  requiredConfig: PresetField[]
-  domainConfigKey: string | null
-  extraDomains: PresetExtraDomain[]
-  internalPort: number
-}
-
 export type NostrEvent = {
   id: string
   pubkey: string
@@ -430,30 +412,3 @@ export const buildAppTemplate = (appId: string, meta: PresetAppMeta, currentRele
   ],
   content: meta.description,
 })
-
-/** The two unsigned events a bundled preset republishes as (migration + seeding). The
- * listing's `e` pointer is only known after the release is signed, so it's a closure. */
-export const buildMigrationEvents = (preset: BundledPresetMigration, version: string = preset.version) => {
-  const payload: PresetReleasePayload = {
-    notes: `initial nostr release — migrated from bundled preset ${preset.id}`,
-    files: { 'docker-compose.yml': preset.compose, ...preset.extraFiles },
-    config: preset.requiredConfig,
-    internalPort: preset.internalPort,
-    serviceName: preset.serviceName,
-    ...(preset.domainConfigKey ? { domainConfigKey: preset.domainConfigKey } : {}),
-    ...(preset.extraDomains.length > 0 ? { extraDomains: preset.extraDomains } : {}),
-  }
-  const meta: PresetAppMeta = {
-    name: preset.name,
-    summary: preset.summary ?? '',
-    description: preset.summary ?? '',
-    // path icons (/presets/x/logo.png) aren't reachable from nostr — only plain emoji-ish values go on the event
-    emoji: preset.emoji && !preset.emoji.startsWith('/') ? preset.emoji : undefined,
-    type: preset.type ?? undefined,
-    repository: preset.repository ?? undefined,
-  }
-  return {
-    release: buildReleaseTemplate(preset.id, version, payload),
-    buildListing: (releaseId: string | null) => buildAppTemplate(preset.id, meta, releaseId),
-  }
-}

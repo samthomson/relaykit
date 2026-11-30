@@ -147,10 +147,9 @@ redeploy (volumes persist via `{{DEPLOY_SUFFIX}}`). Nothing new to store elsewhe
 
 ## Coverage of existing presets
 
-All 7 live presets (blossom, notif-hub, grasp, chapar, npanel, nostr-rs-relay, stirfry)
-are metadata.json + docker-compose.yml (+ extras) ≤ ~8KB — inline content covers them;
-scalar metadata rides in content. `nsite/`, `nogringo-nostr-relay/`, `dvm-compute/` are
-empty dirs — not migrated.
+All 7 presets (blossom, notif-hub/pulse, grasp, chapar, npanel, nostr-rs-relay, strfry)
+are published to the catalog and the bundled dirs are gone — `preset-events.ts` + the
+nostr catalog are the single source. Authoring new ones happens on the create page.
 
 
 ## Field mapping: preset dir → old custom design → NIP-82
@@ -176,24 +175,8 @@ empty dirs — not migrated.
 
 1. ✅ `app/shared/preset-events.ts` — kinds, tags, strict parsers, semver, authoring templates, API response types
 2. ✅ backend: `app/backend/src/presetNostr.ts` (relay fetch via SimplePool, sig verify, TTL-cached catalog, update checks) + trpc procedures (`presetCatalog`, `presetReleases`, `checkPresetUpdates`, `getPresetUpdateDiff`, `updatePreset`, `getCatalogSettings`, `deployCustomService`; `deployService` takes optional `source`)
-3. ✅ bundled presets stay dir-based and flow through the same resolution layer (`getPresetMetadata`: disk → custom env meta → pinned release → catalog latest) — no signing key infra needed
+3. ✅ presets resolve through one layer (`getPresetMetadata`: custom env meta → pinned release → catalog latest) — no signing key infra needed
 4. ✅ UI: catalog entries merge into the add-service picker (publisher npub + version badges), update badge on service cards → diff modal (PresetUpdateModal) → apply
 5. ✅ authoring: CreatePage — compose editor, "deploy & test here" (custom services carry metadata in env `RELAYKIT_CUSTOM_META`), "publish to nostr" via NIP-07 (30063 then 32267, both f-tagged relaykit + docker-compose)
 6. ✅ SettingsPage: owner npub + catalog relay list (local instance setting; nip-65 read relays as suggestions)
 
-## Seeding your own catalog relay
-
-The bundled presets can be recreated as nostr events under any key and published to any relay:
-`app/scripts/seed-presets.ts` builds the same 32267 + 30063 pair per preset (via
-`buildMigrationEvents` in `app/shared/preset-events.ts`).
-
-```sh
-# inspect: writes seed-presets.json (unsigned events) next to the script
-cd app/backend && yarn tsx ../scripts/seed-presets.ts
-
-# publish signed to your own relay
-cd app/backend && yarn tsx ../scripts/seed-presets.ts --nsec nsec1… --relays wss://your.relay
-```
-
-Then point a RelayKit instance at that relay (settings → catalog relays) and the presets
-appear in its add-service picker like any other catalog entry.
