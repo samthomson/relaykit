@@ -1,5 +1,8 @@
 # changelog
 
+## 1.0.1 — 2026-11-30
+the preset catalog is now the only source for services — the temporary migration worksheet and bundled preset folders are gone.
+
 ## 1.0.0 — 2026-11-29
 services can now come from anyone: install presets from the nostr catalog, see update badges with a full diff before applying, and author your own — test-run them on your instance, then publish. settings page holds your key's catalog relays.
 

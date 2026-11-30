@@ -1,5 +1,5 @@
 {
-  "version": "1.0.0",
+  "version": "1.0.1",
   "dokployVersion": "0.31.0",
-  "notes": "services can now come from anyone: install presets from the nostr catalog, see updates with a full diff before applying, and publish your own from the create page."
+  "notes": "cleanup release: the preset catalog is now the only place services come from — the temporary migration worksheet is gone."
 }
