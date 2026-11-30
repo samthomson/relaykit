@@ -195,10 +195,12 @@ const App = () => {
 
         <AppShell.Navbar p="md">
           <AppShell.Section grow component={ScrollArea}>
+            <Text size="xs" c="dimmed" fw={500} pl={12} mb={4}>services</Text>
             <NavLink
               component={RouterNavLink}
               to="/"
               label="services"
+              pl={20}
               rightSection={services.length > 0 ? (
                 <Tooltip label={<Text size="xs" style={{ whiteSpace: 'pre' }}>{serviceCountTooltip}</Text>} withArrow>
                   <Text size="xs" c="dimmed">{services.length}</Text>
@@ -206,36 +208,12 @@ const App = () => {
               ) : undefined}
               onClick={closeMobileMenu}
             />
-            <NavLink
-              component={RouterNavLink}
-              to="/debug"
-              label="debug"
-              onClick={closeMobileMenu}
-            />
-            <NavLink
-              component={RouterNavLink}
-              to="/apps"
-              label="apps"
-              onClick={closeMobileMenu}
-            />
-            <NavLink
-              component={RouterNavLink}
-              to="/insights"
-              label="insights"
-              onClick={closeMobileMenu}
-            />
-            <NavLink
-              component={RouterNavLink}
-              to="/create"
-              label="create"
-              onClick={closeMobileMenu}
-            />
-            <NavLink
-              component={RouterNavLink}
-              to="/settings"
-              label="settings"
-              onClick={closeMobileMenu}
-            />
+            <NavLink component={RouterNavLink} to="/apps" label="apps" pl={20} onClick={closeMobileMenu} />
+            <NavLink component={RouterNavLink} to="/create" label="create" pl={20} onClick={closeMobileMenu} />
+            <Text size="xs" c="dimmed" fw={500} pl={12} mt="sm" mb={4}>system</Text>
+            <NavLink component={RouterNavLink} to="/insights" label="insights" pl={20} onClick={closeMobileMenu} />
+            <NavLink component={RouterNavLink} to="/settings" label="settings" pl={20} onClick={closeMobileMenu} />
+            <NavLink component={RouterNavLink} to="/debug" label="debug" pl={20} onClick={closeMobileMenu} />
           </AppShell.Section>
           <AppShell.Section>
             <NavServerSummary />
