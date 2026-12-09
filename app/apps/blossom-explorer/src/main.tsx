@@ -1,17 +1,19 @@
 import { createRoot } from 'react-dom/client';
-
-// Import polyfills first
-import './lib/polyfills.ts';
+import { MantineProvider } from '@mantine/core';
+import { Notifications } from '@mantine/notifications';
+import { buildRelaykitTheme, RELAYKIT_TOAST_POSITION } from '@relaykit/ui';
 
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import App from './App.tsx';
 import './index.css';
 
-// FIXME: a custom font should be used. Eg:
-// import '@fontsource-variable/<font-name>';
+const theme = buildRelaykitTheme();
 
 createRoot(document.getElementById("root")!).render(
   <ErrorBoundary>
-    <App />
+    <MantineProvider theme={theme} defaultColorScheme="auto">
+      <Notifications position={RELAYKIT_TOAST_POSITION} />
+      <App />
+    </MantineProvider>
   </ErrorBoundary>
 );

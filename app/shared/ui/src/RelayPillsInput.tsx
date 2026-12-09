@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { Button, CloseButton, Combobox, Group, Pill, PillsInput, Stack, Text, rem, useCombobox } from '@mantine/core'
 import { dedupeRelays } from './relays'
 import { dedupeHttpsUrls } from './urls'
@@ -51,8 +51,10 @@ const loadPrevious = (storageKey: string): string[] => {
 }
 
 /**
- * Multi-select endpoint picker (wss relays or https blossom bases): removable pills, typeahead
- * from known services plus previously used entries (persisted per app).
+ * Endpoint picker (wss relays or https blossom bases): removable pills, typeahead from known
+ * services plus previously used entries (persisted per app). Multi-select by default; `single`
+ * turns it into a one-endpoint picker where picking or typing a url replaces the current one
+ * (what the explorers use to choose which server they're looking at).
  */
 export const RelayPillsInput = ({
   value,
@@ -62,6 +64,12 @@ export const RelayPillsInput = ({
   suggestions,
   scheme = 'relay',
   placeholder,
+  single = false,
+  id,
+  onCommit,
+  onSubmit,
+  onClear,
+  style,
 }: {
   value: string[]
   onChange: (urls: string[]) => void
@@ -73,6 +81,17 @@ export const RelayPillsInput = ({
   suggestions?: RelaySuggestionGroup[]
   scheme?: EndpointScheme
   placeholder?: string
+  /** One endpoint at a time: committing a url replaces the current pill. */
+  single?: boolean
+  /** id for the text field (label associations). */
+  id?: string
+  /** Fired with the normalized url whenever a different endpoint is chosen (typed or picked). */
+  onCommit?: (url: string) => void
+  /** Fired only when the user commits by pressing Enter (e.g. to connect straight away). */
+  onSubmit?: (url: string) => void
+  /** Single mode: the current pill was removed. */
+  onClear?: () => void
+  style?: CSSProperties
 }) => {
   const cfg = SCHEME[scheme]
   const combobox = useCombobox({ onDropdownClose: () => combobox.resetSelectedOption() })
@@ -86,18 +105,24 @@ export const RelayPillsInput = ({
     } catch {}
   }
 
-  const addUrl = (url: string, { remember = false }: { remember?: boolean } = {}) => {
+  /** Adds (or, in single mode, switches to) a url. Returns the normalized url, or null if invalid. */
+  const addUrl = (url: string, { remember = false }: { remember?: boolean } = {}): string | null => {
     const [normalized] = cfg.dedupe([url])
-    if (!normalized) return
+    if (!normalized) return null
     if (remember && !knownUrls.includes(normalized)) {
       persistPrevious([normalized, ...previousUrls.filter((r) => r !== normalized)].slice(0, MAX_PREVIOUS))
     }
-    if (!value.includes(normalized)) onChange([...value, normalized])
+    const next = single ? [normalized] : value.includes(normalized) ? value : [...value, normalized]
     setDraft('')
+    if (next.length === value.length && next.every((entry, index) => entry === value[index])) return normalized
+    onChange(next)
+    onCommit?.(normalized)
+    return normalized
   }
 
   const removeUrl = (url: string) => {
     onChange(value.filter((r) => r !== url))
+    if (single) onClear?.()
   }
 
   const forgetPrevious = (url: string) => {
@@ -127,6 +152,24 @@ export const RelayPillsInput = ({
 
   const emptyPlaceholder = placeholder ?? cfg.emptyPlaceholder
 
+  const onFieldKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    // Enter commits what was typed unless the user highlighted a suggestion (then the combobox
+    // submits that option itself). The index is read live: arrow-key highlighting moves a ref
+    // without re-rendering, so the store's render-time snapshot would still read -1.
+    const enterCommitsDraft =
+      e.key === 'Enter' && (!combobox.dropdownOpened || options.length === 0 || combobox.getSelectedOptionIndex() === -1)
+    if (enterCommitsDraft) {
+      e.preventDefault()
+      // With nothing typed, single mode submits the current endpoint (e.g. "connect to this one").
+      const committed = addUrl(draft, { remember: true }) ?? (single ? value[0] : undefined)
+      if (committed) onSubmit?.(committed)
+    }
+    if ((e.key === 'Backspace' || e.key === 'Delete') && draft.length === 0 && value.length > 0) {
+      e.preventDefault()
+      removeUrl(value[value.length - 1])
+    }
+  }
+
   const input = (
     <Combobox
       store={combobox}
@@ -139,6 +182,7 @@ export const RelayPillsInput = ({
       <Combobox.Target>
         <PillsInput
           size="xs"
+          style={style}
           onClick={() => {
             combobox.openDropdown()
             combobox.resetSelectedOption()
@@ -159,6 +203,7 @@ export const RelayPillsInput = ({
               </Pill>
             ))}
             <PillsInput.Field
+              id={id}
               aria-label={cfg.ariaLabel}
               value={draft}
               onChange={(e) => {
@@ -174,16 +219,7 @@ export const RelayPillsInput = ({
                 if (draft.trim()) addUrl(draft, { remember: true })
                 combobox.closeDropdown()
               }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && (!combobox.dropdownOpened || options.length === 0)) {
-                  e.preventDefault()
-                  addUrl(draft, { remember: true })
-                }
-                if ((e.key === 'Backspace' || e.key === 'Delete') && draft.length === 0 && value.length > 0) {
-                  e.preventDefault()
-                  removeUrl(value[value.length - 1])
-                }
-              }}
+              onKeyDown={onFieldKeyDown}
               placeholder={value.length === 0 ? emptyPlaceholder : cfg.addPlaceholder}
               style={{ flex: 1, minWidth: rem(140), fontFamily: 'monospace' }}
             />

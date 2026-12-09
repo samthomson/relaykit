@@ -1,5 +1,8 @@
 # changelog
 
+## 1.2.0 — 2026-12-09
+the blossom explorer is a real file explorer now, styled like the rest of relaykit. two tabs: your blossoms (every file on services you deploy here — search, sort, paging, owner filter, preview, delete, upload, no password or login) and other servers (verify any file by hash or link, plus your own files where that server lists them). the server picker is shared with the relay explorer, and service cards show the file count and size each blossom holds.
+
 ## 1.1.1 — 2026-11-30
 catalog relays are now fully user-managed in settings — relaykit's relay is the seed default, not a forced entry; relay changes apply instantly.
 

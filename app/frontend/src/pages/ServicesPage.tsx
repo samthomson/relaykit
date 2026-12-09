@@ -12,6 +12,7 @@ import {
   isRelayType,
 } from '../../../shared/serviceType';
 import type { ServiceInsightsResponse } from '../../../shared/insights';
+import type { BlossomServiceSummary } from '../../../shared/blossom';
 import { EmbeddedAppModal } from '../embedded/EmbeddedAppModal';
 import { AddServicePresetModal } from '../components/AddServicePresetModal';
 import { presetUpdateLabel, type CatalogEntry, type PresetUpdatesByComposeId } from '../../../shared/preset-events';
@@ -54,6 +55,7 @@ import {
   IconCpu,
   IconDatabase,
   IconFolder,
+  IconFiles,
   IconServer,
   IconKey,
   IconAlertTriangle,
@@ -444,6 +446,31 @@ const AddServiceButton = ({
 };
 
 
+/**
+ * Files held by a relaykit-deployed blossom: count and bytes from the server itself. Rendered for
+ * every blossom card from the start — `null` while the numbers load, an error when they can't be read.
+ */
+const BlossomFilesMetric = ({ result }: { result: BlossomServiceSummary | null }) => {
+  if (!result) {
+    return <InlineMetric label="Files stored on this blossom: loading…" value="—" icon={<IconFiles size={12} />} />;
+  }
+  if (!('summary' in result)) {
+    return (
+      <Tooltip label={result.error} withArrow>
+        <Text size="xs" c="red" fw={500} lh={1.1} style={{ whiteSpace: 'nowrap' }}>files unavailable</Text>
+      </Tooltip>
+    );
+  }
+  const { blobCount, totalSize } = result.summary;
+  return (
+    <InlineMetric
+      label={`Files stored on this blossom: ${blobCount} (${formatBytesRounded(totalSize)})`}
+      value={`${blobCount} files · ${formatBytesRounded(totalSize)}`}
+      icon={<IconFiles size={12} />}
+    />
+  );
+};
+
 const ServiceCard = ({
   service,
   serverIp,
@@ -468,6 +495,8 @@ const ServiceCard = ({
   presetUpdate,
   onUpdated,
   summary,
+  blossomSummary,
+  onBlossomExplorerClosed,
 }: {
   service: any;
   serverIp: string | null;
@@ -503,6 +532,10 @@ const ServiceCard = ({
     blockReadBps: number | null;
     blockWriteBps: number | null;
   } | null;
+  /** The blossom files metric's data: absent until the batched summaries load. */
+  blossomSummary?: BlossomServiceSummary | null;
+  /** Refetches card summaries after the explorer closes (uploads/deletes change the numbers). */
+  onBlossomExplorerClosed?: () => void;
 }) => {
   const theme = useMantineTheme();
   const colorScheme = useComputedColorScheme('light');
@@ -529,6 +562,10 @@ const ServiceCard = ({
     if (isEditing) onCancelEdit();
     setDetailsInitialSection('info');
     setDetailsModalOpen(true);
+  };
+  const closeBlossomExplorer = () => {
+    setShowBlossomExplorer(false);
+    onBlossomExplorerClosed?.();
   };
   const domain = service.domains?.[0];
   const isEditing = editingDomain?.domainId === domain?.domainId;
@@ -659,9 +696,9 @@ const ServiceCard = ({
       {showBlossomExplorer && domain && (
         <EmbeddedAppModal
           appId="blossom-explorer"
-          context={{ server: httpsUrl }}
+          context={{ server: httpsUrl, serviceId: service.composeId }}
           presetId={service.presetId}
-          onClose={() => setShowBlossomExplorer(false)}
+          onClose={closeBlossomExplorer}
         />
       )}
       {showNsiteExplorer && domain && (
@@ -853,6 +890,7 @@ const ServiceCard = ({
                             value={formatBytesRounded(summaryView.storageFootprintBytes)}
                             icon={<IconFolder size={12} />}
                           />
+                          {service.type === SERVICE_TYPE.BLOSSOM && <BlossomFilesMetric result={blossomSummary ?? null} />}
                         </Group>
                         <Group gap={7} wrap="nowrap">
                           <FlowDot label="Network inbound throughput" value={summaryView.networkInBps} color="blue" />
@@ -1066,6 +1104,38 @@ export const ServiceList = () => {
   const [projects, setProjects] = useState<any[]>([]);
   const [serverIp, setServerIp] = useState<string | null>(null);
   const [showDetails, setShowDetails] = useState(false);
+  const [blossomSummariesByComposeId, setBlossomSummariesByComposeId] = useState<Record<string, BlossomServiceSummary>>({});
+  const [blossomSummariesTick, setBlossomSummariesTick] = useState(0);
+
+  // One batched request covers every blossom card; the backend serves it from a 5-minute cache.
+  // It refires when the services list changes and when the blossom explorer closes — by then the
+  // explorer has already refreshed the backend's cache for the service it changed.
+  useEffect(() => {
+    let mounted = true;
+    const blossomComposeIds = services
+      .filter((s) => s.type === SERVICE_TYPE.BLOSSOM && s.composeId)
+      .map((s) => s.composeId);
+    const loadBlossomSummaries = async () => {
+      try {
+        const result = await trpc.blossomSummaries.query({ composeIds: blossomComposeIds });
+        if (mounted) setBlossomSummariesByComposeId(result);
+      } catch (e) {
+        // This is the cards' problem, not a connection problem: each blossom card says its files
+        // are unavailable, and the rest of the page carries on.
+        if (!mounted) return;
+        const message = e instanceof Error ? e.message : String(e);
+        setBlossomSummariesByComposeId(Object.fromEntries(blossomComposeIds.map((composeId) => [composeId, { error: message }])));
+      }
+    };
+    if (blossomComposeIds.length === 0) {
+      setBlossomSummariesByComposeId({});
+      return;
+    }
+    void loadBlossomSummaries();
+    return () => {
+      mounted = false;
+    };
+  }, [services, blossomSummariesTick]);
   const [serviceOverviewSummaries, setServiceOverviewSummaries] = useState<
     Record<string, {
       cpuPct: number | null;
@@ -1710,6 +1780,8 @@ export const ServiceList = () => {
                                   availableRelays={availableRelays}
                                   showDetails={showDetails}
                                   summary={serviceOverviewSummaries[service.composeId] ?? null}
+                                  blossomSummary={blossomSummariesByComposeId[service.composeId] ?? null}
+                                  onBlossomExplorerClosed={() => setBlossomSummariesTick((t) => t + 1)}
                                 />
                               ))
                             )}
@@ -1796,6 +1868,8 @@ export const ServiceList = () => {
                                       availableRelays={availableRelays}
                                       showDetails={showDetails}
                                       summary={serviceOverviewSummaries[service.composeId] ?? null}
+                                      blossomSummary={blossomSummariesByComposeId[service.composeId] ?? null}
+                                      onBlossomExplorerClosed={() => setBlossomSummariesTick((t) => t + 1)}
                                     />
                                   ))
                                 )}

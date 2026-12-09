@@ -1,10 +1,10 @@
 import { finalizeEvent, generateSecretKey, getPublicKey, nip19 } from 'nostr-tools'
 import { BunkerSigner, createNostrConnectURI, parseBunkerInput } from 'nostr-tools/nip46'
 import type { EventTemplate } from 'nostr-tools'
+import { EMBEDDED_BRIDGE, NIP98_KIND } from '../../../../shared/embeddedBridge'
 
 const TOKEN_KEY = 'nh:token'
 
-const NIP98_KIND = 27235
 
 type SignedEvent = { id: string; sig: string; pubkey: string }
 
@@ -25,8 +25,6 @@ export const clearToken = () => {
   localStorage.removeItem(TOKEN_KEY)
 }
 
-const SIGN_REQUEST = 'relaykit:sign-event'
-const SIGN_RESULT = 'relaykit:sign-event:result'
 const SIGN_TIMEOUT_MS = 60_000
 
 export const embedded = (): boolean => window.parent !== window
@@ -40,14 +38,14 @@ const signViaParent = (event: EventTemplate): Promise<SignedEvent> =>
       reject(new Error('relaykit did not respond to the signing request'))
     }, SIGN_TIMEOUT_MS)
     const onMessage = (message: MessageEvent) => {
-      if (message.data?.type !== SIGN_RESULT || message.data.id !== id) return
+      if (message.data?.type !== EMBEDDED_BRIDGE.SIGN_RESULT || message.data.id !== id) return
       clearTimeout(timer)
       window.removeEventListener('message', onMessage)
       if (message.data.error) reject(new Error(String(message.data.error)))
       else resolve(message.data.event)
     }
     window.addEventListener('message', onMessage)
-    window.parent.postMessage({ type: SIGN_REQUEST, id, event }, '*')
+    window.parent.postMessage({ type: EMBEDDED_BRIDGE.SIGN_REQUEST, id, event }, '*')
   })
 
 const authEvent = (method: string, url: string): EventTemplate => ({

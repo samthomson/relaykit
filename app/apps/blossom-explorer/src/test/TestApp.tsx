@@ -1,14 +1,15 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter } from 'react-router-dom';
+import { MantineProvider } from '@mantine/core';
+import { buildRelaykitTheme } from '@relaykit/ui';
 import { NostrLoginProvider } from '@nostrify/react/login';
-import NostrProvider from '@/components/NostrProvider';
-import { AppProvider } from '@/components/AppProvider';
-import { NWCProvider } from '@/contexts/NWCContext';
-import { AppConfig } from '@/contexts/AppContext';
+import { NostrProvider } from '@/nostr/NostrProvider';
 
 interface TestAppProps {
   children: React.ReactNode;
 }
+
+const theme = buildRelaykitTheme();
 
 export function TestApp({ children }: TestAppProps) {
   const queryClient = new QueryClient({
@@ -18,30 +19,16 @@ export function TestApp({ children }: TestAppProps) {
     },
   });
 
-  const defaultConfig: AppConfig = {
-    theme: 'light',
-    relayMetadata: {
-      relays: [
-        { url: 'wss://relay.primal.net', read: true, write: true },
-      ],
-      updatedAt: 0,
-    },
-  };
-
   return (
-    <AppProvider storageKey='test-app-config' defaultConfig={defaultConfig}>
+    <MantineProvider theme={theme}>
       <QueryClientProvider client={queryClient}>
-        <NostrLoginProvider storageKey='test-login'>
+        <NostrLoginProvider storageKey="test-login">
           <NostrProvider>
-            <NWCProvider>
-              <BrowserRouter>
-                {children}
-              </BrowserRouter>
-            </NWCProvider>
+            <BrowserRouter>{children}</BrowserRouter>
           </NostrProvider>
         </NostrLoginProvider>
       </QueryClientProvider>
-    </AppProvider>
+    </MantineProvider>
   );
 }
 

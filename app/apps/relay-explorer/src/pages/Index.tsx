@@ -1,16 +1,12 @@
 import { useState, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import {
-  ActionIcon,
   Anchor,
   Badge,
   Box,
   Button,
-  Combobox,
   Flex,
   Group,
   Modal,
-  Pill,
-  PillsInput,
   Paper,
   ScrollArea,
   Stack,
@@ -19,12 +15,11 @@ import {
   Text,
   UnstyledButton,
   rem,
-  useCombobox,
 } from '@mantine/core';
 import { CodeHighlight } from '@mantine/code-highlight';
 import { Trash2 } from 'lucide-react';
-import { IconBraces, IconEye, IconTable, IconX } from '@tabler/icons-react';
-import { DropdownButton } from '@relaykit/ui';
+import { IconBraces, IconEye, IconTable } from '@tabler/icons-react';
+import { DropdownButton, RelayPillsInput } from '@relaykit/ui';
 import type { NostrEvent } from '@nostrify/nostrify';
 import { nip19 } from 'nostr-tools';
 import { formatDistanceToNow } from 'date-fns';
@@ -44,7 +39,6 @@ interface NostrFilter {
 }
 
 const PREVIOUS_RELAYS_STORAGE_KEY = 'relay-explorer:previous-relays';
-const MAX_PREVIOUS_RELAYS = 20;
 const DEFAULT_EVENT_LIMIT = 250;
 const LIMIT_OPTIONS = [50, 250, 500, 750, 1000, 'infinity'] as const;
 type EventLimitOption = (typeof LIMIT_OPTIONS)[number];
@@ -95,21 +89,6 @@ const Index = () => {
     }
     return localStorage.getItem('relay-explorer:url') || '';
   });
-  const [relayDraft, setRelayDraft] = useState('');
-  const [previousRelays, setPreviousRelays] = useState<string[]>(() => {
-    try {
-      const raw = localStorage.getItem(PREVIOUS_RELAYS_STORAGE_KEY);
-      if (!raw) return [];
-      const parsed = JSON.parse(raw);
-      if (!Array.isArray(parsed)) return [];
-      return parsed
-        .map((relay) => normalizeRelayUrl(String(relay ?? '').trim()))
-        .filter(Boolean);
-    } catch {
-      return [];
-    }
-  });
-
   const [connectionState, setConnectionState] = useState<ConnectionState>('disconnected');
   const [connectionError, setConnectionError] = useState<string>('');
   const [ws, setWs] = useState<WebSocket | null>(null);
@@ -130,7 +109,6 @@ const Index = () => {
   const [queryModalOpen, setQueryModalOpen] = useState(false);
   const [decryptedContent, setDecryptedContent] = useState<string | null>(null);
   const [isDecrypting, setIsDecrypting] = useState(false);
-  const relayCombobox = useCombobox();
 
   const { currentUser, removeLogin } = useLoggedInAccounts();
 
@@ -167,10 +145,6 @@ const Index = () => {
       localStorage.setItem('relay-explorer:url', relayUrl);
     }
   }, [relayUrl, iframeMode, standaloneEmbeddedMode]);
-
-  useEffect(() => {
-    setRelayDraft('');
-  }, [relayUrl]);
 
   useEffect(() => {
     activeFilterRef.current = buildFilter();
@@ -423,65 +397,29 @@ const Index = () => {
     connectToRelay(relayUrl);
   };
 
-  const handleRelayUrlChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setRelayDraft(e.target.value);
-    relayCombobox.openDropdown();
-    relayCombobox.resetSelectedOption();
-  };
-
-  const persistPreviousRelays = (nextRelays: string[]) => {
-    setPreviousRelays(nextRelays);
-    try {
-      localStorage.setItem(PREVIOUS_RELAYS_STORAGE_KEY, JSON.stringify(nextRelays));
-    } catch {
-      // ignore storage failures
-    }
-  };
-
-  const addPreviousRelay = (relay: string, serviceRelayOptions: string[]) => {
-    if (serviceRelayOptions.includes(relay)) return;
-    const nextRelays = [relay, ...previousRelays.filter((entry) => entry !== relay)].slice(0, MAX_PREVIOUS_RELAYS);
-    persistPreviousRelays(nextRelays);
-  };
-
-  const removePreviousRelay = (relay: string) => {
-    const nextRelays = previousRelays.filter((entry) => entry !== relay);
-    persistPreviousRelays(nextRelays);
-  };
-
-  const commitRelayDraft = ({ persistPrevious = false }: { persistPrevious?: boolean } = {}) => {
-    const nextRelay = relayDraft.trim();
-    if (!nextRelay) return;
-    const normalizedRelay = normalizeRelayUrl(nextRelay);
-    if (persistPrevious) {
-      addPreviousRelay(normalizedRelay, serviceRelayOptions);
-    }
-    const hasChanged = normalizedRelay !== relayUrl;
-    setRelayUrl(normalizedRelay);
-    setRelayDraft('');
-    if (iframeMode && hasChanged) {
-      disconnectRelay();
-      setTimeout(() => connectToRelay(normalizedRelay), 50);
-    }
-  };
-
-  const selectRelayOption = (nextRelay: string) => {
-    const normalizedRelay = normalizeRelayUrl(nextRelay);
-    if (!normalizedRelay) return;
-    const hasChanged = normalizedRelay !== relayUrl;
-    setRelayUrl(normalizedRelay);
-    setRelayDraft('');
-    relayCombobox.closeDropdown();
-    if (iframeMode && hasChanged) {
-      disconnectRelay();
-      setTimeout(() => connectToRelay(normalizedRelay), 50);
-    }
-  };
-
   const clearRelayValue = () => {
     disconnectRelay();
-    setRelayDraft('');
     setRelayUrl('');
+  };
+  // The shared picker hands back the chosen relay; the iframe reconnects on change, standalone
+  // waits for the connect button.
+  const selectRelay = (nextRelay: string) => {
+    if (!nextRelay) {
+      clearRelayValue();
+      return;
+    }
+    const hasChanged = nextRelay !== relayUrl;
+    setRelayUrl(nextRelay);
+    if (iframeMode && hasChanged) {
+      disconnectRelay();
+      setTimeout(() => connectToRelay(nextRelay), 50);
+    }
+  };
+  const relayPicked = (urls: string[]) => selectRelay(urls[0] ?? '');
+  // Enter connects straight away (standalone). In the iframe a changed relay already reconnected.
+  const submitRelay = (nextRelay: string) => {
+    if (iframeMode && nextRelay !== relayUrl) return;
+    if (connectionState !== 'connected' && connectionState !== 'connecting') connectToRelay(nextRelay);
   };
 
   const handleDeleteEvent = async (eventIdToDelete: string) => {
@@ -619,19 +557,6 @@ const Index = () => {
     );
   }, []);
 
-  const filteredRelayOptions = useMemo(() => {
-    const query = relayDraft.trim().toLowerCase();
-    const serviceOptions = serviceRelayOptions
-      .filter((relay) => !query || relay.toLowerCase().includes(query))
-      .map((relay) => ({ value: relay, source: 'service' as const }));
-    const previousOptions = previousRelays
-      .filter((relay) => !serviceRelayOptions.includes(relay))
-      .filter((relay) => !query || relay.toLowerCase().includes(query))
-      .map((relay) => ({ value: relay, source: 'previous' as const }));
-    return [...serviceOptions, ...previousOptions];
-  }, [serviceRelayOptions, previousRelays, relayDraft]);
-
-  const protocolPrefix = relayUrl.startsWith('ws://') ? 'ws://' : 'wss://';
   const currentNpub = (() => {
     if (!currentUser) return '';
     try {
@@ -740,126 +665,10 @@ const Index = () => {
     }
   };
 
-  const formatPillValue = (value: string, max = 28) =>
-    value.length > max ? `${value.slice(0, max)}...` : value;
-
   const formatNpubMiddle = (value: string) => {
     if (value.length <= 16) return value;
     return `${value.slice(0, 8)}...${value.slice(-4)}`;
   };
-
-  const renderRelayPillInput = (id: string) => (
-    <Combobox
-      store={relayCombobox}
-      withinPortal={false}
-      onOptionSubmit={(value) => selectRelayOption(value)}
-    >
-      <Combobox.Target>
-        <PillsInput
-          size="xs"
-          style={{ flex: 1 }}
-          radius={0}
-          onClick={() => {
-            relayCombobox.openDropdown();
-            relayCombobox.resetSelectedOption();
-          }}
-          onKeyDownCapture={(e) => {
-            if ((e.key === 'Backspace' || e.key === 'Delete') && relayDraft.trim().length === 0 && relayUrl) {
-              e.preventDefault();
-              clearRelayValue();
-            }
-          }}
-        >
-          <Pill.Group>
-            {relayUrl && (
-              <Pill
-                size="xs"
-                color="relaykit"
-                variant="light"
-                withRemoveButton
-                onRemove={clearRelayValue}
-                title={relayUrl}
-                style={{ flexShrink: 0 }}
-              >
-                {protocolPrefix}
-                {formatPillValue(relayUrl.replace(/^wss?:\/\//, ''), 38)}
-              </Pill>
-            )}
-            <PillsInput.Field
-              id={id}
-              aria-label="relay url"
-              value={relayDraft}
-              onChange={handleRelayUrlChange}
-              onFocus={() => {
-                relayCombobox.openDropdown();
-                relayCombobox.resetSelectedOption();
-              }}
-              onBlur={() => {
-                commitRelayDraft();
-                relayCombobox.closeDropdown();
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && (!relayCombobox.dropdownOpened || filteredRelayOptions.length === 0)) {
-                  commitRelayDraft({ persistPrevious: true });
-                  if (isValidUrl && !isConnected && !isConnecting) {
-                    handleConnect();
-                  }
-                }
-                if ((e.key === 'Backspace' || e.key === 'Delete') && relayDraft.trim().length === 0 && relayUrl) {
-                  e.preventDefault();
-                  clearRelayValue();
-                }
-              }}
-              disabled={false}
-              placeholder={relayUrl ? 'paste a new relay url and press enter...' : 'relay.ditto.pub or chapartest.local'}
-              style={{
-                flex: 1,
-                minWidth: rem(140),
-                opacity: relayUrl ? 0.9 : 1,
-              }}
-            />
-          </Pill.Group>
-        </PillsInput>
-      </Combobox.Target>
-
-      <Combobox.Dropdown>
-        <Combobox.Options mah={420} style={{ overflowY: 'auto' }}>
-          {filteredRelayOptions.length > 0 ? (
-            filteredRelayOptions.map((relayOption) => (
-              <Combobox.Option
-                key={`${relayOption.source}-${relayOption.value}`}
-                value={relayOption.value}
-                className={relayOption.source === 'service' ? 'relay-option relay-option-service' : 'relay-option relay-option-previous'}
-              >
-                <Group justify="space-between" gap="xs" wrap="nowrap">
-                  <Text size="xs" ff="monospace" c={relayOption.source === 'service' ? 'relaykit' : 'dimmed'} truncate>
-                    {relayOption.value}
-                  </Text>
-                  {relayOption.source === 'previous' && (
-                    <ActionIcon
-                      size="xs"
-                      variant="subtle"
-                      color="gray"
-                      aria-label="forget relay"
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        removePreviousRelay(relayOption.value);
-                      }}
-                    >
-                      <IconX size={12} />
-                    </ActionIcon>
-                  )}
-                </Group>
-              </Combobox.Option>
-            ))
-          ) : (
-            <Combobox.Empty>no relay matches</Combobox.Empty>
-          )}
-        </Combobox.Options>
-      </Combobox.Dropdown>
-    </Combobox>
-  );
 
   const renderFiltersGrid = (ids: { event: string; author: string }) => (
     <Box>
@@ -1058,7 +867,17 @@ const Index = () => {
           <Paper withBorder p="sm" mb="lg" radius={0}>
             <Stack gap="xs">
               <Group gap="xs" align="flex-start" wrap="wrap">
-                {renderRelayPillInput('relay-url')}
+                <RelayPillsInput
+                  single
+                  id="relay-url"
+                  scheme="relay"
+                  value={relayUrl ? [relayUrl] : []}
+                  onChange={relayPicked}
+                  onSubmit={submitRelay}
+                  knownUrls={serviceRelayOptions}
+                  storageKey={PREVIOUS_RELAYS_STORAGE_KEY}
+                  style={{ flex: 1 }}
+                />
                 {renderAuthControl()}
                 <Button
                   onClick={handleConnect}
@@ -1099,7 +918,17 @@ const Index = () => {
                   <Text size="xs" ff="monospace" tt="uppercase" c="dimmed" style={{ flexShrink: 0 }}>
                     Connect to
                   </Text>
-                  {renderRelayPillInput('relay-url-iframe')}
+                  <RelayPillsInput
+                    single
+                    id="relay-url-iframe"
+                    scheme="relay"
+                    value={relayUrl ? [relayUrl] : []}
+                    onChange={relayPicked}
+                    onSubmit={submitRelay}
+                    knownUrls={serviceRelayOptions}
+                    storageKey={PREVIOUS_RELAYS_STORAGE_KEY}
+                    style={{ flex: 1, minWidth: 0 }}
+                  />
                 </Group>
                 <Group gap="xs" wrap="nowrap">
                   {renderAuthControl()}

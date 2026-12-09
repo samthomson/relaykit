@@ -7,6 +7,9 @@ import os from 'os'
 import { requireAuth, AuthContext } from './auth/middleware'
 import { getBootstrapKey, setBootstrapKey, getOwnerNpub } from './db'
 import { getRelaykitSettings, updateRelaykitSettings } from './settings'
+import { deleteBlossomBlob, evictBlossomCaches, getBlossomBlobDetail, getBlossomContent, getBlossomSummaries, listBlossomServices } from './blossomAdmin'
+import { BLOSSOM_CONTENT_SORT_COLUMNS } from '../../shared/blossom'
+import { dokployFetch, evictComposeAppNames, getComposeAppNameMap, hasComposeAppName, loadComposeAppName, parseServiceEnvVarsString, primeComposeAppName, stringifyEnvVars, type DokployProjectSummary } from './dokploy'
 import {
   DOKPLOY_URL,
   DEFAULT_PROJECT_NAME,
@@ -66,17 +69,7 @@ enum CertificateType {
 const getCertificateType = (): CertificateType =>
   process.env.NODE_ENV === 'development' ? CertificateType.None : CertificateType.LetsEncrypt
 
-const parseServiceEnvVarsString = (env: string | undefined): Record<string, string> => {
-  const out: Record<string, string> = {}
-  if (!env) return out
-  env.split('\n').forEach((line: string) => {
-    const [key, ...values] = line.split('=')
-    if (key && values.length > 0) {
-      out[key.trim()] = values.join('=').trim()
-    }
-  })
-  return out
-}
+// Env/fetch helpers live in ./dokploy (shared with feature modules reading compose state).
 
 const parseCsvList = (value: string | undefined): string[] =>
   (value || '')
@@ -85,10 +78,6 @@ const parseCsvList = (value: string | undefined): string[] =>
     .filter(Boolean)
 
 
-const stringifyEnvVars = (envVars: Record<string, string>): string =>
-  Object.entries(envVars)
-    .map(([k, v]) => `${k}=${v}`)
-    .join('\n')
 
 const coerceConfigValueToString = (field: PresetField, value: unknown): string => {
   const fieldType = field.type ?? 'string'
@@ -322,90 +311,6 @@ const syncServiceDomains = async (
   }
 }
 
-const diagnoseDokployAuthFailure = async (): Promise<{
-  likelyInfraIssue: boolean
-  detail: string
-}> => {
-  try {
-    const res = await fetch(`${DOKPLOY_URL}/api/auth/session`, {
-      method: 'GET',
-      signal: AbortSignal.timeout(5000),
-    })
-    if (res.status >= 500) {
-      return {
-        likelyInfraIssue: true,
-        detail: `Dokploy auth/session endpoint returned ${res.status}.`,
-      }
-    }
-    return {
-      likelyInfraIssue: false,
-      detail: `Dokploy auth/session endpoint returned ${res.status}.`,
-    }
-  } catch (e: any) {
-    return {
-      likelyInfraIssue: true,
-      detail: `Dokploy auth/session probe failed: ${e?.message || 'unknown error'}.`,
-    }
-  }
-}
-
-const dokployFetch = async (endpoint: string, options: RequestInit = {}) => {
-  const url = `${DOKPLOY_URL}${endpoint}`
-  const key = await getBootstrapKey()
-  if (!key) {
-    throw new TRPCError({
-      code: 'PRECONDITION_FAILED',
-      message: 'RelayKit is not configured. Run the install/setup script (see README).',
-    })
-  }
-
-  const response = await fetch(url, {
-    ...options,
-    headers: {
-      'x-api-key': key,
-      'Content-Type': 'application/json',
-      ...options.headers,
-    },
-  })
-
-  const text = await response.text()
-
-  if (!response.ok) {
-    console.error(`Dokploy API error on ${endpoint}:`, {
-      status: response.status,
-      statusText: response.statusText,
-      body: text.substring(0, 500)
-    })
-    if (response.status === 401) {
-      const diag = await diagnoseDokployAuthFailure()
-      if (diag.likelyInfraIssue) {
-        throw new TRPCError({
-          code: 'UNAUTHORIZED',
-          message:
-            `Dokploy rejected the API key, but Dokploy auth appears unhealthy right now (${diag.detail}) ` +
-            `This often indicates Dokploy internal DB connectivity issues, not just an invalid key.`,
-        })
-      }
-      throw new TRPCError({
-        code: 'UNAUTHORIZED',
-        message: 'Dokploy API key was rejected (401). Key may be invalid/revoked. Update the bootstrap key (see README).',
-      })
-    }
-    throw new TRPCError({
-      code: 'INTERNAL_SERVER_ERROR',
-      message: `Dokploy API error (${response.status}): ${text.substring(0, 200)}`,
-    })
-  }
-
-  try {
-    return JSON.parse(text)
-  } catch (e) {
-    throw new TRPCError({
-      code: 'INTERNAL_SERVER_ERROR',
-      message: `Invalid JSON from Dokploy: ${text.substring(0, 100)}`,
-    })
-  }
-}
 
 const toFiniteNumber = (value: unknown): number => {
   const num = Number(value)
@@ -517,37 +422,17 @@ const getRunningComposeProjects = async (): Promise<Set<string> | null> => {
   }
 }
 
-// appName (e.g. nostr-rs-relay-iot2ij) is stable for a compose's lifetime — it only changes on
-// delete + redeploy, which allocates a new composeId anyway. Insights/logs poll every 15-30s per
-// open dashboard, and resolving it costs a Dokploy HTTP round-trip per service — cache it.
-const composeAppNameCache = new Map<string, { appName: string; at: number }>()
-const COMPOSE_APP_NAME_TTL_MS = 10 * 60 * 1000
-
-const loadComposeAppName = async (composeId: string): Promise<string> => {
-  const cached = composeAppNameCache.get(composeId)
-  if (cached && Date.now() - cached.at < COMPOSE_APP_NAME_TTL_MS) return cached.appName
-  const compose = await dokployFetch(`/api/compose.one?composeId=${composeId}`)
-  const appName = String(compose?.appName || '').trim()
-  if (!appName) {
-    throw new TRPCError({
-      code: 'NOT_FOUND',
-      message: 'Could not resolve runtime app name for this service.',
-    })
-  }
-  composeAppNameCache.set(composeId, { appName, at: Date.now() })
-  return appName
-}
 
 /** Resolve appNames for every managed compose in one parallel fan-out, warming the cache for
  * joins (e.g. storage snapshot → composeId) that must not depend on insights calls having run. */
 const refreshComposeAppNameCache = async () => {
-  const projects = (await dokployFetch('/api/project.all')) as { environments?: { compose?: { composeId?: string }[] }[] }[]
+  const projects: DokployProjectSummary[] = await dokployFetch('/api/project.all')
   const composeIds: string[] = []
   for (const project of projects) {
     for (const environment of project.environments || []) {
       for (const composeSummary of environment.compose || []) {
         const composeId = String(composeSummary.composeId || '').trim()
-        if (composeId && !composeAppNameCache.has(composeId)) composeIds.push(composeId)
+        if (composeId && !hasComposeAppName(composeId)) composeIds.push(composeId)
       }
     }
   }
@@ -555,7 +440,7 @@ const refreshComposeAppNameCache = async () => {
     composeIds.map(async (composeId) => {
       const compose = await dokployFetch(`/api/compose.one?composeId=${composeId}`)
       const appName = String(compose?.appName || '').trim()
-      if (appName) composeAppNameCache.set(composeId, { appName, at: Date.now() })
+      if (appName) primeComposeAppName(composeId, appName)
     }),
   )
 }
@@ -613,8 +498,9 @@ const sweepDeletedComposes = async (composeIds: string[], appNames: string[]): P
     await removeProjectContainers(appName)
     removedVolumeCount += (await deleteProjectVolumes(appName)).length
   }
+  evictComposeAppNames(composeIds)
+  evictBlossomCaches(composeIds)
   for (const composeId of composeIds) {
-    composeAppNameCache.delete(composeId)
     serviceInsightsHistory.delete(composeId)
   }
   if (appNames.length > 0) invalidateStorageSnapshot()
@@ -1623,8 +1509,8 @@ export const appRouter = router({
       // load) resolve the misses once via a parallel Dokploy fan-out instead of showing '—'.
       const joinComposeIds = () => {
         const composeIdByAppName = new Map<string, string>()
-        for (const [composeId, cached] of composeAppNameCache) {
-          composeIdByAppName.set(cached.appName, composeId)
+        for (const [composeId, appName] of getComposeAppNameMap()) {
+          composeIdByAppName.set(appName, composeId)
         }
         return snapshot.services.map((svc) => ({
           ...svc,
@@ -2103,6 +1989,36 @@ export const appRouter = router({
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'Release is no longer available from the catalog relays.' })
       }
       return { eventId: release.id, appId: info.appId, version: info.version, payload: info.payload }
+    }),
+  /** Blossom explorer proxy: server-wide blob inventory via the deployed server's admin API. */
+  blossomServices: protectedProcedure.query(async () => listBlossomServices()),
+
+  /** Batched summaries for the services page (one request for every blossom card). */
+  blossomSummaries: protectedProcedure
+    .input(z.object({ composeIds: z.array(z.string().min(1)).min(1).max(200), fresh: z.boolean().optional() }))
+    .query(async ({ input }) => getBlossomSummaries(input.composeIds, input.fresh === true)),
+
+  blossomContent: protectedProcedure
+    .input(z.object({
+      composeId: z.string(),
+      page: z.number().int().min(1).max(1_000_000).optional(),
+      pageSize: z.number().int().min(1).max(100).optional(),
+      q: z.string().max(256).optional(),
+      owner: z.string().regex(/^([0-9a-f]{64}|anonymous)$/).optional(),
+      sort: z.enum(BLOSSOM_CONTENT_SORT_COLUMNS).optional(),
+      dir: z.enum(['asc', 'desc']).optional(),
+    }))
+    .query(async ({ input }) => getBlossomContent(input.composeId, input)),
+
+  blossomBlobDetail: protectedProcedure
+    .input(z.object({ composeId: z.string(), sha256: z.string().regex(/^[a-f0-9]{64}$/) }))
+    .query(async ({ input }) => getBlossomBlobDetail(input.composeId, input.sha256)),
+
+  blossomDeleteBlob: protectedProcedure
+    .input(z.object({ composeId: z.string(), sha256: z.string().regex(/^[a-f0-9]{64}$/) }))
+    .mutation(async ({ input }) => {
+      await deleteBlossomBlob(input.composeId, input.sha256)
+      return { success: true }
     }),
 })
 

@@ -33,8 +33,8 @@ describe('ErrorBoundary', () => {
       </ErrorBoundary>
     );
 
-    expect(screen.getByText('Something went wrong')).toBeInTheDocument();
-    expect(screen.getByText('An unexpected error occurred. The error has been reported.')).toBeInTheDocument();
+    expect(screen.getByText('something went wrong')).toBeInTheDocument();
+    expect(screen.getByText('the app hit an unexpected error.')).toBeInTheDocument();
 
     consoleSpy.mockRestore();
   });

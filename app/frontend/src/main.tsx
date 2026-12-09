@@ -7,7 +7,7 @@ import '@mantine/charts/styles.css';
 import { MantineProvider } from '@mantine/core';
 import { Notifications } from '@mantine/notifications';
 import { Toaster } from 'sonner';
-import { buildRelaykitTheme } from '@relaykit/ui';
+import { buildRelaykitTheme, RELAYKIT_TOAST_POSITION } from '@relaykit/ui';
 import { AuthProvider } from './contexts/AuthContext';
 import { DokployProvider } from './contexts/DokployContext';
 import { InsightsProvider } from './contexts/InsightsContext';
@@ -41,9 +41,9 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         <DokployProvider>
           <RefreshServicesProvider>
             <InsightsProvider>
-            <Notifications position="top-right" />
+            <Notifications position={RELAYKIT_TOAST_POSITION} />
             <Toaster
-              position="top-right"
+              position={RELAYKIT_TOAST_POSITION}
               richColors={false}
               duration={7000}
               icons={{

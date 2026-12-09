@@ -1,4 +1,10 @@
-import { Component, ErrorInfo, ReactNode } from 'react';
+import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { Button, Code, MantineProvider, Paper, Stack, Text, Title } from '@mantine/core';
+import { buildRelaykitTheme } from '@relaykit/ui';
+
+// This boundary sits OUTSIDE the app's MantineProvider (it is what catches that tree failing),
+// so its fallback has to bring its own.
+const fallbackTheme = buildRelaykitTheme();
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -10,8 +16,6 @@ interface ErrorBoundaryProps {
   children: ReactNode;
   fallback?: ReactNode;
 }
-
-
 
 export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   constructor(props: ErrorBoundaryProps) {
@@ -54,57 +58,27 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
       }
 
       return (
-        <div className="min-h-screen bg-background flex items-center justify-center p-4">
-          <div className="max-w-md w-full space-y-4">
-            <div className="text-center">
-              <h2 className="text-2xl font-bold text-foreground mb-2">
-                Something went wrong
-              </h2>
-              <p className="text-muted-foreground">
-                An unexpected error occurred. The error has been reported.
-              </p>
-            </div>
-
-            <div className="bg-muted p-4 rounded-lg">
-              <details className="text-sm">
-                <summary className="cursor-pointer font-medium text-foreground">
-                  Error details
-                </summary>
-                <div className="mt-2 space-y-2">
-                  <div>
-                    <strong className="text-foreground">Message:</strong>
-                    <p className="text-muted-foreground mt-1">
-                      {this.state.error?.message}
-                    </p>
-                  </div>
-                  {this.state.error?.stack && (
-                    <div>
-                      <strong className="text-foreground">Stack trace:</strong>
-                      <pre className="text-xs text-muted-foreground mt-1 overflow-auto max-h-32">
-                        {this.state.error.stack}
-                      </pre>
-                    </div>
-                  )}
-                </div>
-              </details>
-            </div>
-
-            <div className="flex gap-2">
-              <button
-                onClick={this.handleReset}
-                className="flex-1 px-4 py-2 bg-primary text-primary-foreground rounded-md hover:bg-primary/90 transition-colors"
-              >
-                Try again
-              </button>
-              <button
-                onClick={() => window.location.reload()}
-                className="flex-1 px-4 py-2 bg-secondary text-secondary-foreground rounded-md hover:bg-secondary/90 transition-colors"
-              >
-                Reload page
-              </button>
-            </div>
-          </div>
-        </div>
+        <MantineProvider theme={fallbackTheme}>
+          <Stack align="center" justify="center" mih="100vh" p="md">
+            <Paper withBorder p="md" maw={420} w="100%">
+              <Stack gap="sm">
+                <Title order={4}>something went wrong</Title>
+                <Text size="sm" c="dimmed">the app hit an unexpected error.</Text>
+                <Code block mah={160} style={{ overflow: 'auto' }}>
+                  {this.state.error?.message}
+                  {'\n'}
+                  {this.state.error?.stack}
+                </Code>
+                <Button variant="light" onClick={this.handleReset} fullWidth>
+                  try again
+                </Button>
+                <Button variant="default" onClick={() => window.location.reload()} fullWidth>
+                  reload page
+                </Button>
+              </Stack>
+            </Paper>
+          </Stack>
+      </MantineProvider>
       );
     }
 

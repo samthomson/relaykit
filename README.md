@@ -216,6 +216,9 @@ next:
    - [ ] failed deploys show as "running" (eg dokploy compose build fails → no container, but card is green; insights/logs just error with "container is not running")
 - [ ] what happens if I try to create a project with a domain already in use on another project?
 - [ ] improve blossom app
+   - [x] file explorer over the admin API + BUDs; see blossom-explorer
+   - [ ] secret config fields: stop echoing stored secrets (e.g. the blossom dashboard password) to the browser — blank keeps the current value, a new one replaces it; needs a republished blossom release
+- [ ] typecheck nsite-explorer + hello-world: `tsc` reports 4 + 5 errors (builds still pass) — check whether any is a real bug
 - [ ] negentropy app
 - [x] updates (in-dashboard self-update; see "Updating RelayKit")
 

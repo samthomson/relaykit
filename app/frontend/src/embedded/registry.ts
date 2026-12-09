@@ -39,7 +39,7 @@ export const EMBEDDABLE_APPS: Record<EmbeddableAppId, EmbeddableApp> = {
     serviceType: SERVICE_TYPE.BLOSSOM,
     devPort: 5175,
     basePath: '/apps/blossom-explorer/',
-    buildContext: (ctx) => qs({ embedded: '1', server: ctx.server, standalone: ctx.standalone, session: ctx.session }),
+    buildContext: (ctx) => qs({ embedded: '1', server: ctx.server, serviceId: ctx.serviceId, standalone: ctx.standalone, session: ctx.session }),
   },
   'nsite-explorer': {
     id: 'nsite-explorer',

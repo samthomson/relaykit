@@ -1,5 +1,5 @@
 {
-  "version": "1.1.1",
+  "version": "1.2.0",
   "dokployVersion": "0.31.0",
-  "notes": "catalog relays are now fully yours to manage in settings — relaykit's relay is just the default, no longer forced."
+  "notes": "the blossom explorer is a real file explorer for your blossom services: every file with search, sorting and paging, previews and details, upload and delete \u2014 in two tabs, your blossoms and other servers. service cards now show how many files and how much data each blossom holds."
 }

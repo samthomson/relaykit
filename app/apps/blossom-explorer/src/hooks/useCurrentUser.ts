@@ -2,13 +2,11 @@ import { type NLoginType, NUser, useNostrLogin } from '@nostrify/react/login';
 import { useNostr } from '@nostrify/react';
 import { useCallback, useMemo } from 'react';
 
-import { useAuthor } from './useAuthor.ts';
-
 export function useCurrentUser() {
   const { nostr } = useNostr();
   const { logins } = useNostrLogin();
 
-  const loginToUser = useCallback((login: NLoginType): NUser  => {
+  const loginToUser = useCallback((login: NLoginType): NUser => {
     switch (login.type) {
       case 'nsec': // Nostr login with secret key
         return NUser.fromNsecLogin(login);
@@ -22,27 +20,15 @@ export function useCurrentUser() {
     }
   }, [nostr]);
 
-  const users = useMemo(() => {
-    const users: NUser[] = [];
-
-    for (const login of logins) {
-      try {
-        const user = loginToUser(login);
-        users.push(user);
-      } catch (error) {
-        console.warn('Skipped invalid login', login.id, error);
-      }
+  const user = useMemo(() => {
+    const login = logins[0];
+    if (!login) return undefined;
+    try {
+      return loginToUser(login);
+    } catch {
+      return undefined;
     }
-
-    return users;
   }, [logins, loginToUser]);
 
-  const user = users[0] as NUser | undefined;
-  const author = useAuthor(user?.pubkey);
-
-  return {
-    user,
-    users,
-    ...author.data,
-  };
+  return { user };
 }
