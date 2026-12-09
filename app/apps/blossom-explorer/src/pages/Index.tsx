@@ -40,7 +40,7 @@ import { UploadButton } from '@/components/UploadButton'
 import { formatBytes } from '@/lib/formatBytes'
 import { normalizeServerUrl } from '@/lib/bud'
 import { RelaykitApiProvider, useRelaykitApi } from '@/lib/relaykitApi'
-import { RELAYKIT_CONTROL_HEIGHT_XS, RelayPillsInput } from '@relaykit/ui'
+import { RelayPillsInput } from '@relaykit/ui'
 import { inDashboard } from '@/lib/identity'
 import { useSigner, type SignerState } from '@/hooks/useSigner'
 import {
@@ -218,10 +218,8 @@ const Toolbar = ({ query, setQuery, children }: { query: ExplorerQuery; setQuery
     />
     <Tooltip label={`sort ${query.dir === 'asc' ? 'ascending' : 'descending'}`} withArrow>
       <ActionIcon
-        size="xs"
+        size={30}
         variant="light"
-        h={RELAYKIT_CONTROL_HEIGHT_XS}
-        w={RELAYKIT_CONTROL_HEIGHT_XS}
         onClick={() => setQuery((prev) => ({ ...prev, dir: prev.dir === 'asc' ? 'desc' : 'asc', page: 1 }))}
         aria-label="toggle sort direction"
       >
@@ -302,10 +300,8 @@ const Explorer = ({ composeId, serverUrl }: { composeId: string; serverUrl: stri
           needLoginMessage={signerError(signer)}
         />
         <ActionIcon
-          size="xs"
+          size={30}
           variant="light"
-          h={RELAYKIT_CONTROL_HEIGHT_XS}
-          w={RELAYKIT_CONTROL_HEIGHT_XS}
           onClick={refresh}
           disabled={content.isLoading}
           aria-label="refresh"

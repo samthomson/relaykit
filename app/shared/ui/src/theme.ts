@@ -2,8 +2,8 @@
 // never pass a non-zero `radius` prop and never set `border-radius` in inline styles (thumbnails,
 // previews and images included). Add any offender components below.
 // Controls on the same row must share identical sizing (same `size` prop) — never mix control
-// sizes on a line. Inputs, buttons and chips use `xs` (30px); an ActionIcon on such a row takes
-// RELAYKIT_CONTROL_HEIGHT_XS so it matches.
+// sizes on a line. Inputs, buttons and chips use `xs` (30px); an icon button on such a row takes
+// the numeric size 30, since none of ActionIcon's named sizes match it.
 // Button icon affordances: external-link = opens a dialog/modal (the standard, matching `repo ↗`),
 // folder-open = native file picker. Chevron-down = inline dropdown only; "+" = create/add; no "…".
 import type { CSSProperties } from 'react'
@@ -17,13 +17,6 @@ export type RelaykitThemeOptions = {
 
 /** One toast position for every relaykit surface (dashboard + embedded apps). */
 export const RELAYKIT_TOAST_POSITION = 'top-right' as const
-
-/**
- * Height for icon buttons sharing a row with `xs` inputs/buttons (ActionIcon has no xs-pairing size).
- * Same expression Mantine uses for `--input-height-xs` — that variable is only defined on inputs,
- * so it can't be referenced from a button.
- */
-export const RELAYKIT_CONTROL_HEIGHT_XS = 'calc(1.875rem * var(--mantine-scale))'
 
 const MONOSPACE =
   '"SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace'

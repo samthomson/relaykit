@@ -1,6 +1,13 @@
 import { SERVICE_TYPE } from '../../../shared/serviceType'
+import { bud11SignPolicy } from './bud11'
 
 export type EmbeddableAppId = 'relay-explorer' | 'blossom-explorer' | 'nsite-explorer' | 'grasp-explorer' | 'hello-world'
+
+/**
+ * What an embedded app may ask the dashboard to sign with the user's key: the policy vets the request
+ * and returns the exact event to sign, or why it refuses.
+ */
+export type SignPolicy = (event: unknown) => { refusal: string } | { template: { kind: number; content: string; tags: string[][]; created_at: number } }
 
 export type EmbeddableApp = {
   id: EmbeddableAppId
@@ -12,6 +19,8 @@ export type EmbeddableApp = {
   devPort: number
   basePath: string
   buildContext: (ctx: Record<string, string | undefined>) => string
+  /** Signing this app may ask the dashboard for. Absent = it cannot ask relaykit to sign anything. */
+  sign?: SignPolicy
 }
 
 const qs = (params: Record<string, string | undefined>): string => {
@@ -40,6 +49,7 @@ export const EMBEDDABLE_APPS: Record<EmbeddableAppId, EmbeddableApp> = {
     devPort: 5175,
     basePath: '/apps/blossom-explorer/',
     buildContext: (ctx) => qs({ embedded: '1', server: ctx.server, serviceId: ctx.serviceId, standalone: ctx.standalone, session: ctx.session }),
+    sign: bud11SignPolicy,
   },
   'nsite-explorer': {
     id: 'nsite-explorer',

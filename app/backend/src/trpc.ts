@@ -7,7 +7,7 @@ import os from 'os'
 import { requireAuth, AuthContext } from './auth/middleware'
 import { getBootstrapKey, setBootstrapKey, getOwnerNpub } from './db'
 import { getRelaykitSettings, updateRelaykitSettings } from './settings'
-import { deleteBlossomBlob, evictBlossomCaches, getBlossomBlobDetail, getBlossomContent, getBlossomSummaries, listBlossomServices } from './blossomAdmin'
+import { deleteBlossomBlob, evictBlossomCaches, getBlossomBlobDetail, getBlossomContent, getBlossomFacts, getBlossomSummaries, listBlossomServices } from './blossomAdmin'
 import { BLOSSOM_CONTENT_SORT_COLUMNS } from '../../shared/blossom'
 import { dokployFetch, evictComposeAppNames, getComposeAppNameMap, hasComposeAppName, loadComposeAppName, parseServiceEnvVarsString, primeComposeAppName, stringifyEnvVars, type DokployProjectSummary } from './dokploy'
 import {
@@ -1993,7 +1993,15 @@ export const appRouter = router({
   /** Blossom explorer proxy: server-wide blob inventory via the deployed server's admin API. */
   blossomServices: protectedProcedure.query(async () => listBlossomServices()),
 
-  /** Batched summaries for the services page (one request for every blossom card). */
+  /**
+   * Extra per-service info for service cards, keyed by composeId; services with none get no entry.
+   * Only blossoms have any today — that lives entirely in the blossom module, so the page stays generic.
+   */
+  serviceFacts: protectedProcedure
+    .input(z.object({ composeIds: z.array(z.string().min(1)).min(1).max(200) }))
+    .query(async ({ input }) => getBlossomFacts(input.composeIds)),
+
+  /** Batched summaries for the explorer (one service, or several). */
   blossomSummaries: protectedProcedure
     .input(z.object({ composeIds: z.array(z.string().min(1)).min(1).max(200), fresh: z.boolean().optional() }))
     .query(async ({ input }) => getBlossomSummaries(input.composeIds, input.fresh === true)),

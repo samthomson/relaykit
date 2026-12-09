@@ -2,6 +2,8 @@ import { TRPCError } from '@trpc/server'
 import { BLOSSOM_SERVICES_TTL_MS, BLOSSOM_SUMMARY_TTL_MS, COMPOSE_PROJECT_LABEL } from './constants'
 import { dockerSocketGetJson } from './dockerSocket'
 import { dokployFetch, loadCompose, loadComposeAppName, parseServiceEnvVarsString, type DokployProjectSummary } from './dokploy'
+import { formatBytesRounded } from '../../shared/format'
+import type { ServiceFact } from '../../shared/serviceFacts'
 import type {
   BlossomBlobDetail,
   BlossomContentPage,
@@ -74,21 +76,34 @@ const serviceContainerIp = async (composeId: string): Promise<string> => {
   return (shared ?? any).ip
 }
 
+/** That compose is not a relaykit blossom: its env carries no dashboard password. */
+class NotABlossomService extends Error {}
+
 const resolveBlossomAdmin = async (composeId: string): Promise<BlossomAdminConnection> => {
   const compose = await loadCompose(composeId)
   const envRow = compose.env
   const env = parseServiceEnvVarsString(typeof envRow === 'string' ? envRow : undefined)
   const user = (env[DASHBOARD_USER_ENV] || 'admin').trim()
   const pass = env[DASHBOARD_PASS_ENV]
-  if (!pass) {
-    throw new TRPCError({
-      code: 'BAD_REQUEST',
-      message: 'Service is missing DASHBOARD_PASS env — not a relaykit blossom service.',
-    })
-  }
+  if (!pass) throw new NotABlossomService(composeId)
   return {
     baseUrl: `http://${await serviceContainerIp(composeId)}:${BLOSSOM_INTERNAL_PORT}`,
     authorization: `Basic ${Buffer.from(`${user}:${pass}`).toString('base64')}`,
+  }
+}
+
+/** The admin connection for a direct call (list, detail, delete): a non-blossom is a client error. */
+const requireBlossomAdmin = async (composeId: string): Promise<BlossomAdminConnection> => {
+  try {
+    return await resolveBlossomAdmin(composeId)
+  } catch (error) {
+    if (error instanceof NotABlossomService) {
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message: 'Service is missing DASHBOARD_PASS env — not a relaykit blossom service.',
+      })
+    }
+    throw error
   }
 }
 
@@ -167,32 +182,63 @@ const getBlossomSummary = async (composeId: string): Promise<BlossomInventorySum
  * uploads/deletes so the numbers it changed show up everywhere immediately.
  */
 const summaryCache = new Map<string, { at: number; data: BlossomInventorySummary }>()
+/** Services found not to be blossoms, and when that was last checked — skipped until the TTL passes,
+ * so asking about every service on the page doesn't become a request per service on every poll. */
+const notABlossom = new Map<string, number>()
 
-const readSummary = async (composeId: string, fresh: boolean): Promise<BlossomServiceSummary> => {
+/** One service's summary, why it can't be read, or nothing at all when it isn't a blossom. */
+const readSummary = async (composeId: string, fresh: boolean): Promise<BlossomServiceSummary | undefined> => {
   const cached = fresh ? undefined : summaryCache.get(composeId)
   if (cached && Date.now() - cached.at < BLOSSOM_SUMMARY_TTL_MS) return { summary: cached.data }
-  const data = await getBlossomSummary(composeId)
-  summaryCache.set(composeId, { at: Date.now(), data })
-  return { summary: data }
+  const checkedAt = notABlossom.get(composeId)
+  if (checkedAt !== undefined && Date.now() - checkedAt < BLOSSOM_SUMMARY_TTL_MS) return undefined
+  try {
+    const data = await getBlossomSummary(composeId)
+    summaryCache.set(composeId, { at: Date.now(), data })
+    return { summary: data }
+  } catch (error) {
+    if (error instanceof NotABlossomService) {
+      notABlossom.set(composeId, Date.now())
+      return undefined
+    }
+    return { error: error instanceof Error ? error.message : String(error) }
+  }
 }
 
-/** Batched summaries in one call; a service that can't be read reports why instead of failing the batch. */
+type SummaryEntry = readonly [string, BlossomServiceSummary]
+
+/** Batched summaries in one call; a blossom that can't be read reports why instead of failing the batch. */
 export const getBlossomSummaries = async (composeIds: string[], fresh: boolean): Promise<Record<string, BlossomServiceSummary>> => {
   const entries = await Promise.all(
-    [...new Set(composeIds)].map(async (composeId): Promise<[string, BlossomServiceSummary]> => {
-      try {
-        return [composeId, await readSummary(composeId, fresh)]
-      } catch (error) {
-        return [composeId, { error: error instanceof Error ? error.message : String(error) }]
-      }
+    [...new Set(composeIds)].map(async (composeId): Promise<SummaryEntry | undefined> => {
+      const summary = await readSummary(composeId, fresh)
+      return summary ? [composeId, summary] : undefined
     }),
   )
-  return Object.fromEntries(entries)
+  return Object.fromEntries(entries.filter((entry): entry is SummaryEntry => entry !== undefined))
 }
+
+const blossomFact = (result: BlossomServiceSummary): ServiceFact =>
+  'summary' in result
+    ? {
+        kind: 'metric',
+        label: `Files stored on this blossom: ${result.summary.blobCount} (${formatBytesRounded(result.summary.totalSize)})`,
+        value: `${result.summary.blobCount} files · ${formatBytesRounded(result.summary.totalSize)}`,
+      }
+    : { kind: 'unavailable', label: 'files', reason: result.error }
+
+/** Card facts for whichever of `composeIds` are blossoms; every other service gets no entry. */
+export const getBlossomFacts = async (composeIds: string[]): Promise<Record<string, ServiceFact[]>> =>
+  Object.fromEntries(
+    Object.entries(await getBlossomSummaries(composeIds, false)).map(([composeId, result]) => [composeId, [blossomFact(result)]]),
+  )
 
 /** Drop cached knowledge of deleted services so nothing reads them as still present. */
 export const evictBlossomCaches = (composeIds: string[]): void => {
-  for (const composeId of composeIds) summaryCache.delete(composeId)
+  for (const composeId of composeIds) {
+    summaryCache.delete(composeId)
+    notABlossom.delete(composeId)
+  }
   blossomServicesCache = null
 }
 
@@ -237,11 +283,11 @@ export const listBlossomServices = async (): Promise<BlossomService[]> => {
 }
 
 export const getBlossomContent = async (composeId: string, query: BlossomContentQuery): Promise<BlossomContentPage> =>
-  adminRequest<BlossomContentPage>(await resolveBlossomAdmin(composeId), `/content${contentQueryString(query)}`)
+  adminRequest<BlossomContentPage>(await requireBlossomAdmin(composeId), `/content${contentQueryString(query)}`)
 
 export const getBlossomBlobDetail = async (composeId: string, sha256: string): Promise<BlossomBlobDetail> =>
-  adminRequest<BlossomBlobDetail>(await resolveBlossomAdmin(composeId), `/blobs/${sha256}`)
+  adminRequest<BlossomBlobDetail>(await requireBlossomAdmin(composeId), `/blobs/${sha256}`)
 
 export const deleteBlossomBlob = async (composeId: string, sha256: string): Promise<void> => {
-  await adminRequest<void>(await resolveBlossomAdmin(composeId), `/blobs/${sha256}`, 'DELETE')
+  await adminRequest<void>(await requireBlossomAdmin(composeId), `/blobs/${sha256}`, 'DELETE')
 }

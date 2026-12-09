@@ -8,7 +8,7 @@ export default defineConfig(() => ({
   base: "/apps/grasp-explorer/",
   server: {
     host: "::",
-    port: 5178, // matches app/frontend/src/embedded/registry.ts devPort + docker-compose port map
+    port: 8080,
   },
   plugins: [
     react(),

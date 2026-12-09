@@ -4,9 +4,9 @@ import { IconChevronRight, IconX } from '@tabler/icons-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { serviceTypeToRubixLoaderColor } from '../lib/serviceTypeColor'
 import { signNostrEvent, getNostrPublicKey } from '../lib/nostr'
-import { BUD11_KIND, EMBEDDED_BRIDGE, NIP98_KIND } from '../../../shared/embeddedBridge'
+import { EMBEDDED_BRIDGE, NIP98_KIND } from '../../../shared/embeddedBridge'
 import { isRecord, isStringRows } from '../../../shared/guards'
-import { buildEmbeddedAppSrc, EMBEDDABLE_APPS, type EmbeddableAppId } from './registry'
+import { buildEmbeddedAppSrc, EMBEDDABLE_APPS, type EmbeddableAppId, type SignPolicy } from './registry'
 
 type Props = {
   appId?: EmbeddableAppId
@@ -19,38 +19,7 @@ type Props = {
   onClose: () => void
 }
 
-/** The only kind-24242 events relaykit signs: a known action, one optional hash, one optional server. */
-const BUD11_ACTIONS = ['upload', 'delete', 'list']
-const BUD11_ALLOWED_TAGS = ['t', 'x', 'server', 'expiration']
-/** Tokens live minutes, not months — a leaked token stops being useful quickly. */
-const BUD11_MAX_LIFETIME_SECONDS = 15 * 60
-const SHA256 = /^[0-9a-f]{64}$/
-const HOSTNAME = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/
-
-type Bud11Template = { content: string; tags: string[][] }
-type Bud11Check = { refusal: string } | { template: Bud11Template }
-
-/** Checks a sign request is a narrow, short-lived blossom auth token before it goes anywhere near the extension. */
-const checkBud11 = (event: unknown): Bud11Check => {
-  const refuse = (refusal: string): Bud11Check => ({ refusal })
-  if (!isRecord(event) || event.kind !== BUD11_KIND) return refuse('only kind 24242 blossom auth events are signed')
-  const { content, tags } = event
-  if (typeof content !== 'string' || !isStringRows(tags)) return refuse('malformed event')
-  if (tags.some(([name]) => !BUD11_ALLOWED_TAGS.includes(name))) return refuse('unexpected tag')
-  const actions = tags.filter(([name]) => name === 't')
-  if (actions.length !== 1 || !BUD11_ACTIONS.includes(actions[0][1] ?? '')) return refuse('t tag must be one of upload, delete, list')
-  const hashes = tags.filter(([name]) => name === 'x')
-  if (hashes.length > 1 || hashes.some(([, value]) => !SHA256.test(value ?? ''))) return refuse('x tag must be one sha256 hash')
-  const servers = tags.filter(([name]) => name === 'server')
-  if (servers.length > 1 || servers.some(([, value]) => !HOSTNAME.test(value ?? ''))) return refuse('server tag must be one hostname')
-  const expirations = tags.filter(([name]) => name === 'expiration')
-  const expiration = Number(expirations[0]?.[1])
-  const now = Math.floor(Date.now() / 1000)
-  if (expirations.length !== 1 || !Number.isInteger(expiration) || expiration <= now || expiration > now + BUD11_MAX_LIFETIME_SECONDS) {
-    return refuse('expiration must be within 15 minutes')
-  }
-  return { template: { content, tags } }
-}
+const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
 /**
  * A cross-origin frame's window is NOT `instanceof Window` in this realm, so the check has to be
@@ -62,6 +31,29 @@ const isWindowSource = (source: MessageEventSource | null): source is Window =>
 /** Posts a bridge reply back to the window a request came from. */
 const replyTo = (event: MessageEvent, payload: Record<string, unknown>, targetOrigin: string): void => {
   if (isWindowSource(event.source)) event.source.postMessage(payload, targetOrigin)
+}
+
+/**
+ * Apps on their own domain can't reach the user's extension from inside the frame, so relaykit signs
+ * NIP-98 http-auth for them — and nothing else.
+ */
+const nip98SignPolicy: SignPolicy = (event) => {
+  if (!isRecord(event) || event.kind !== NIP98_KIND || typeof event.content !== 'string' || typeof event.created_at !== 'number' || !isStringRows(event.tags)) {
+    return { refusal: 'only kind 27235 http-auth events are signed for apps on their own domain' }
+  }
+  return { template: { kind: NIP98_KIND, content: event.content, tags: event.tags, created_at: event.created_at } }
+}
+
+/** Runs the app's signing policy and signs exactly what it returns; every refusal comes back as its reason. */
+const signFor = async (event: unknown, policy: SignPolicy | undefined): Promise<Record<string, unknown>> => {
+  if (!policy) return { error: 'relaykit refused to sign: this app cannot ask relaykit to sign events' }
+  const check = policy(event)
+  if ('refusal' in check) return { error: `relaykit refused to sign: ${check.refusal}` }
+  try {
+    return { event: await signNostrEvent(check.template) }
+  } catch (error) {
+    return { error: errorText(error) }
+  }
 }
 
 export const EmbeddedAppModal = ({ appId, context, externalSrc, externalLabel, presetId, onClose }: Props) => {
@@ -77,94 +69,36 @@ export const EmbeddedAppModal = ({ appId, context, externalSrc, externalLabel, p
     setLoaded(false)
   }, [src])
 
-  // Every handler below serves ONE sender only: the iframe this modal rendered. Anything else that
-  // can reach this window (another frame, a page that opened the dashboard) is ignored, so the
-  // session token and the signing bridge are never handed to a window relaykit didn't create.
-  const fromOwnIframe = (event: MessageEvent): boolean =>
-    event.source !== null && event.source === iframeRef.current?.contentWindow
-
-  // Apps on their own domain can't reach the user's nip-07 extension from inside the iframe,
-  // so relaykit signs http-auth events (NIP-98) on their behalf.
+  // The bridge. An embedded app can't reach the user's session or extension by itself, so it asks
+  // the dashboard: lend the session, say who the user is, sign an auth event. Exactly one sender
+  // is ever served — the iframe this modal rendered — so none of it can be talked out of this
+  // window by anything else. Session and identity are for relaykit's own apps only, and what gets
+  // signed is whatever that app's registry entry allows.
   useEffect(() => {
-    if (!externalSrc) return
-    const appOrigin = new URL(externalSrc).origin
+    const appOrigin = externalSrc ? new URL(externalSrc).origin : null
+    const signPolicy = appOrigin ? nip98SignPolicy : appId ? EMBEDDABLE_APPS[appId].sign : undefined
     const onMessage = async (event: MessageEvent) => {
-      if (!fromOwnIframe(event) || event.origin !== appOrigin || event.data?.type !== EMBEDDED_BRIDGE.SIGN_REQUEST) return
-      const reply = (payload: Record<string, unknown>) =>
-        replyTo(event, { type: EMBEDDED_BRIDGE.SIGN_RESULT, id: event.data.id, ...payload }, appOrigin)
-      if (event.data.event?.kind !== NIP98_KIND) {
-        reply({ error: 'relaykit only signs kind 27235 auth events for embedded apps' })
-        return
-      }
-      try {
-        reply({ event: await signNostrEvent(event.data.event) })
-      } catch (err) {
-        reply({ error: err instanceof Error ? err.message : String(err) })
-      }
-    }
-    window.addEventListener('message', onMessage)
-    return () => window.removeEventListener('message', onMessage)
-  }, [externalSrc])
-
-  // Registry apps (relaykit's own) broker blossom actions through us: they request a BUD-11 auth
-  // event and we sign it with the dashboard's extension — only after checking it is a narrow,
-  // short-lived token for one action.
-  useEffect(() => {
-    if (!appId) return
-    const onMessage = async (event: MessageEvent) => {
-      if (!fromOwnIframe(event) || event.data?.type !== EMBEDDED_BRIDGE.SIGN_REQUEST) return
-      const reply = (payload: Record<string, unknown>) =>
-        replyTo(event, { type: EMBEDDED_BRIDGE.SIGN_RESULT, id: event.data.id, ...payload }, event.origin)
-      const check = checkBud11(event.data.event)
-      if ('refusal' in check) {
-        reply({ error: `relaykit refused to sign: ${check.refusal}` })
-        return
-      }
-      try {
-        // created_at is ours: the app never gets to backdate a token.
-        const { content, tags } = check.template
-        const signed = await signNostrEvent({ kind: BUD11_KIND, content, tags, created_at: Math.floor(Date.now() / 1000) })
-        reply({ event: signed, pubkey: await getNostrPublicKey() })
-      } catch (err) {
-        reply({ error: err instanceof Error ? err.message : String(err) })
+      if (event.source === null || event.source !== iframeRef.current?.contentWindow) return
+      // An app on its own domain is pinned to that origin as well as to being this modal's iframe.
+      if (appOrigin && event.origin !== appOrigin) return
+      const reply = (payload: Record<string, unknown>) => replyTo(event, payload, appOrigin ?? event.origin)
+      const data: unknown = event.data
+      if (!isRecord(data)) return
+      if (data.type === EMBEDDED_BRIDGE.TOKEN_REQUEST && appId) {
+        reply({ type: EMBEDDED_BRIDGE.TOKEN_RESULT, token: localStorage.getItem('relaykit_token'), npub: localStorage.getItem('relaykit_npub') })
+      } else if (data.type === EMBEDDED_BRIDGE.IDENTITY_REQUEST && appId) {
+        try {
+          reply({ type: EMBEDDED_BRIDGE.IDENTITY_RESULT, pubkey: await getNostrPublicKey() })
+        } catch (error) {
+          reply({ type: EMBEDDED_BRIDGE.IDENTITY_RESULT, error: errorText(error) })
+        }
+      } else if (data.type === EMBEDDED_BRIDGE.SIGN_REQUEST) {
+        reply({ type: EMBEDDED_BRIDGE.SIGN_RESULT, id: data.id, ...(await signFor(data.event, signPolicy)) })
       }
     }
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
-  }, [appId])
-
-  // Registry apps ask who they are acting as (for "me" context) before any signing happens.
-  useEffect(() => {
-    if (!appId) return
-    const onMessage = async (event: MessageEvent) => {
-      if (!fromOwnIframe(event) || event.data?.type !== EMBEDDED_BRIDGE.IDENTITY_REQUEST) return
-      const reply = (payload: Record<string, unknown>) =>
-        replyTo(event, { type: EMBEDDED_BRIDGE.IDENTITY_RESULT, ...payload }, event.origin)
-      try {
-        reply({ pubkey: await getNostrPublicKey() })
-      } catch (err) {
-        reply({ error: err instanceof Error ? err.message : String(err) })
-      }
-    }
-    window.addEventListener('message', onMessage)
-    return () => window.removeEventListener('message', onMessage)
-  }, [appId])
-
-  // Same-origin in prod but cross-origin in dev (per-app vite ports): registry apps ask the
-  // dashboard for its session so they can call backend procedures as the user.
-  useEffect(() => {
-    if (!appId) return
-    const onMessage = (event: MessageEvent) => {
-      if (!fromOwnIframe(event) || event.data?.type !== EMBEDDED_BRIDGE.TOKEN_REQUEST) return
-      replyTo(
-        event,
-        { type: EMBEDDED_BRIDGE.TOKEN_RESULT, token: localStorage.getItem('relaykit_token'), npub: localStorage.getItem('relaykit_npub') },
-        event.origin,
-      )
-    }
-    window.addEventListener('message', onMessage)
-    return () => window.removeEventListener('message', onMessage)
-  }, [appId])
+  }, [appId, externalSrc])
 
   return (
     <Modal

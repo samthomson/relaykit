@@ -1,4 +1,4 @@
-export { buildRelaykitTheme, RELAYKIT_TOAST_POSITION, RELAYKIT_CONTROL_HEIGHT_XS } from './theme'
+export { buildRelaykitTheme, RELAYKIT_TOAST_POSITION } from './theme'
 export type { RelaykitThemeOptions } from './theme'
 export { RELAYKIT_BRAND, APP_ACCENTS } from './colors'
 export { RelayPillsInput } from './RelayPillsInput'
