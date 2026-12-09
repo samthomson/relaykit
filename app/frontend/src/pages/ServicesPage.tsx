@@ -56,7 +56,7 @@ import {
   IconCpu,
   IconDatabase,
   IconFolder,
-  IconChartBar,
+  IconFiles,
   IconServer,
   IconKey,
   IconAlertTriangle,
@@ -435,10 +435,14 @@ const AddServiceButton = ({
 };
 
 
-/** One line of service-specific info on a card (e.g. a blossom's file count); the backend supplies the wording. */
+/**
+ * One line of service-specific info on a card (e.g. a blossom's file count); the backend supplies
+ * the wording. File counts are the only kind today, hence the files icon — give a fact its own icon
+ * if a second kind ever arrives.
+ */
 const FactMetric = ({ fact }: { fact: ServiceFact }) =>
   fact.kind === 'metric'
-    ? <InlineMetric label={fact.label} value={fact.value} icon={<IconChartBar size={12} />} />
+    ? <InlineMetric label={fact.label} value={fact.value} icon={<IconFiles size={12} />} />
     : (
       <Tooltip label={fact.reason} withArrow>
         <Text size="xs" c="red" fw={500} lh={1.1} style={{ whiteSpace: 'nowrap' }}>{fact.label} unavailable</Text>
