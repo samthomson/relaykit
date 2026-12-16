@@ -218,6 +218,8 @@ next:
 - [ ] improve blossom app
    - [x] file explorer over the admin API + BUDs; see blossom-explorer
    - [ ] secret config fields: stop echoing stored secrets (e.g. the blossom dashboard password) to the browser — blank keeps the current value, a new one replaces it; needs a republished blossom release
+- [ ] needs blossom-server 6.5+ — the explorer and the card's file count read the admin API, which first shipped in 6.5 (older servers 404 → "files unavailable"); decided: no fallback for older servers. Pin the server version the preset builds (today it's whatever `master` is at deploy time, via `samthomson/bs-dokploy`) and republish the blossom release, so existing blossoms get "update available" and "update + redeploy" rebuilds them
+- [ ] make the card's "data" button a dropdown: open the explorer, plus a link to the instance's own admin route (`/admin` on its domain)
 - [ ] typecheck nsite-explorer + hello-world: `tsc` reports 4 + 5 errors (builds still pass) — check whether any is a real bug
 - [ ] negentropy app
 - [x] updates (in-dashboard self-update; see "Updating RelayKit")
