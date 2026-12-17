@@ -7,6 +7,7 @@ import { CopyControl } from '../components/CopyControl';
 import { FormSection } from '../components/FormSection';
 import { RelaysField } from '../components/PresetFieldInputs';
 import { type CatalogSettings } from '../../../shared/preset-events';
+import { AppsPortSection } from '../components/AppsPortSection';
 
 /** Relaykit instance settings: identity + the local catalog relay list. */
 export const SettingsPage = () => {
@@ -71,6 +72,7 @@ export const SettingsPage = () => {
           {settings.ownerNpub && <CopyControl text={settings.ownerNpub} onCopy={(t) => { navigator.clipboard.writeText(t); toast.success('copied'); }} />}
         </Group>
       </FormSection>
+      <AppsPortSection />
 
       <FormSection
         title="catalog relays"

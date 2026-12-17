@@ -30,7 +30,6 @@ declare global {
       signEvent(event: {
         kind: number;
         created_at: number;
-        tags: string[][];
         content: string;
       }): Promise<{
         id: string;
@@ -41,6 +40,8 @@ declare global {
         content: string;
         sig: string;
       }>;
+      nip04?: { decrypt(pubkey: string, ciphertext: string): Promise<string> };
+      nip44?: { decrypt(pubkey: string, ciphertext: string): Promise<string> };
     };
   }
 }
@@ -62,6 +63,14 @@ export const signNostrEvent = async (event: { kind: number; created_at: number; 
   }
   return await window.nostr.signEvent(event);
 }
+
+/** NIP-04/NIP-44 decrypt via the dashboard's own extension — the bridge's `decrypt` grant. */
+export const decryptWithExtension = async (nip: 'nip04' | 'nip44', pubkey: string, ciphertext: string): Promise<string> => {
+  if (!window.nostr) throw new Error('Nostr extension not found');
+  const api = nip === 'nip04' ? window.nostr.nip04 : window.nostr.nip44;
+  if (!api) throw new Error(`extension does not support ${nip.toUpperCase()}`);
+  return await api.decrypt(pubkey, ciphertext);
+};
 
 export async function signNostrChallenge(challenge: string): Promise<any> {
   if (!window.nostr) {

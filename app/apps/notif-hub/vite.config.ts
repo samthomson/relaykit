@@ -4,8 +4,8 @@ import path from 'path'
 
 export default defineConfig({
   plugins: [react()],
-  // Dev runs path-mounted under relaykit; the preset build serves from its own domain root (NH_BASE=/).
-  base: process.env.NH_BASE || '/apps/notif-hub/',
+  // Dev runs path-mounted under relaykit; the preset build serves from its own domain root (APP_BASE=/).
+  base: process.env.APP_BASE || '/apps/notif-hub/',
   root: '.',
   resolve: {
     alias: {

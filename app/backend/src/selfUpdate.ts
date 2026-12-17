@@ -4,6 +4,8 @@ import os from 'os'
 import { TRPCError } from '@trpc/server'
 import { dockerSocketGetBuffer, dockerSocketGetJson, dockerSocketMutate } from './dockerSocket'
 import {
+  RELAYKIT_APPS_PORT_END,
+  RELAYKIT_APPS_PORT_START,
   RELAYKIT_UPDATE_CHANNEL_DEFAULT,
   RELAYKIT_UPDATE_CHANNELS,
   RELAYKIT_UPDATE_HELPER_IMAGE,
@@ -11,6 +13,63 @@ import {
   VERSION_FILE_PATH,
   type RelaykitUpdateChannel,
 } from './constants'
+
+/** One-shot image with busybox `nc`, used to probe host ports from the host's own network. */
+const PORT_PROBE_IMAGE = 'alpine:3.20'
+
+/** Docker stream frames carry an 8-byte header before each payload chunk. */
+const demuxDockerStream = (body: Buffer): string => {
+  let out = ''
+  for (let offset = 0; offset + 8 <= body.length; ) {
+    const size = body.readUInt32BE(offset + 4)
+    out += body.subarray(offset + 8, offset + 8 + size).toString('utf8')
+    offset += 8 + size
+  }
+  return out
+}
+
+/**
+ * The apps port block is published by traefik, and docker binds the whole range atomically: one
+ * busy port leaves the recreated traefik unable to bind — taking the dashboard down with it.
+ * Probe the host from a host-network container before anything is recreated. Ports our own
+ * traefik already publishes are ours to re-bind.
+ */
+export const assertAppsPortBlockFree = async (): Promise<void> => {
+  const containers = (await dockerSocketGetJson('/containers/json')) as { Names?: string[]; Ports?: { PublicPort?: number }[] }[]
+  const ours = new Set(
+    containers
+      .filter((c) => String(c.Names?.[0] ?? '').includes('dokploy-traefik-prod'))
+      .flatMap((c) => (c.Ports ?? []).map((p) => p.PublicPort).filter((p): p is number => typeof p === 'number')),
+  )
+  await dockerSocketMutate(`/images/create?fromImage=${encodeURIComponent('alpine')}&tag=${encodeURIComponent('3.20')}`, 'POST')
+  const probeRes = await dockerSocketMutate(
+    `/containers/create?name=relaykit-port-probe-${Date.now()}`,
+    'POST',
+    JSON.stringify({
+      Image: PORT_PROBE_IMAGE,
+      Labels: { 'relaykit.role': 'port-probe' },
+      Cmd: ['sh', '-c', `for p in $(seq ${RELAYKIT_APPS_PORT_START} ${RELAYKIT_APPS_PORT_END}); do nc -z -w 1 127.0.0.1 $p 2>/dev/null && echo $p; done`],
+      HostConfig: { NetworkMode: 'host', AutoRemove: false },
+    }),
+  )
+  const { Id: probeId } = JSON.parse(probeRes.toString('utf8')) as { Id: string }
+  try {
+    await dockerSocketMutate(`/containers/${probeId}/start`, 'POST')
+    await dockerSocketMutate(`/containers/${probeId}/wait`, 'POST')
+    const busy = demuxDockerStream(await dockerSocketGetBuffer(`/containers/${probeId}/logs?stdout=1&stderr=0`))
+      .split('\n')
+      .map((line) => Number(line.trim()))
+      .filter((port) => Number.isInteger(port) && port > 0 && !ours.has(port))
+    if (busy.length > 0) {
+      throw new TRPCError({
+        code: 'PRECONDITION_FAILED',
+        message: `Port${busy.length > 1 ? 's' : ''} ${busy.join(', ')} in the apps block (${RELAYKIT_APPS_PORT_START}–${RELAYKIT_APPS_PORT_END}) already in use on this host. Free them and update again.`,
+      })
+    }
+  } finally {
+    await dockerSocketMutate(`/containers/${probeId}?force=1`, 'DELETE')
+  }
+}
 
 export type RelaykitVersion = { version: string; dokployVersion: string; notes: string }
 export type RemoteVersion = { version: string; notes: string }
@@ -218,6 +277,8 @@ export const startSelfUpdate = async (
       message: `Self-update requires a registry image (running from "${runningRef}"); locally built dev images can't self-update.`,
     })
   }
+  // Before anything is touched: the recreated traefik must be able to bind the whole apps block.
+  await assertAppsPortBlockFree()
   const updateRef = `${parsed.repo}:${channel}`
 
   // Pull the channel image first: failures here leave the stack untouched.
@@ -263,7 +324,7 @@ export const startSelfUpdate = async (
     },
   }
   const helperRes = await dockerSocketMutate(
-    `/containers/create?name=relaykit-self-update-${Date.now()}`,
+    `/containers/create?name=relaykit-reconcile-${Date.now()}`,
     'POST',
     JSON.stringify(helperConfig),
   )

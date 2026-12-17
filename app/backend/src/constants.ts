@@ -10,6 +10,13 @@ export const RELAYKIT_UPDATE_CHANNELS = ['stable', 'beta'] as const
 export type RelaykitUpdateChannel = (typeof RELAYKIT_UPDATE_CHANNELS)[number]
 export const RELAYKIT_UPDATE_CHANNEL_DEFAULT: RelaykitUpdateChannel = 'stable'
 
+/** Reserved block of host ports for path-routed apps — each installed app gets one of its own,
+ * so it has its own origin and the browser keeps its storage apart from the dashboard's and from
+ * every other app's. traefik publishes the whole block (docker-compose.yml); assigning a port
+ * to an app is only a routing label, nothing restarts. */
+export const RELAYKIT_APPS_PORT_START = 24500
+export const RELAYKIT_APPS_PORT_END = 24563
+
 /** One-shot container that performs `docker compose up` during self-update; must ship the compose plugin. */
 export const RELAYKIT_UPDATE_HELPER_IMAGE = 'docker:28-cli'
 /** Docker Compose puts this label on every container/volume a compose project owns — the stable

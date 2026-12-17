@@ -13,6 +13,8 @@
  *  - on 30063: `min_allowed_version` (security floor, cyberspace-mcp precedent)
  */
 
+import { EMBEDDED_APP_GRANTS, type EmbeddedAppGrant } from './embeddedBridge'
+
 export const PRESET_APP_KIND = 32267
 export const PRESET_RELEASE_KIND = 30063
 
@@ -31,7 +33,17 @@ export const PRESET_ENV_KEYS = {
   version: 'RELAYKIT_PRESET_VERSION',
   /** custom (authored in-app) services carry their whole metadata blob in this env var */
   customMeta: 'RELAYKIT_CUSTOM_META',
+  /** path-routed apps: the port relaykit assigned them and the traefik entrypoint that serves it.
+   * An app's compose routes with `entrypoints=${RELAYKIT_APP_ENTRYPOINT}` (see docs). */
+  appPort: 'RELAYKIT_APP_PORT',
+  appEntrypoint: 'RELAYKIT_APP_ENTRYPOINT',
 } as const
+
+/** The one template variable a path-routed app's compose must route on
+ * (`entrypoints=${RELAYKIT_APP_ENTRYPOINT}`): relaykit fills it with the app's own traefik
+ * entrypoint at install. A release without it is rejected — its router would otherwise land on
+ * the dashboard's own origin. */
+export const PRESET_APP_ENTRYPOINT_VAR = '${RELAYKIT_APP_ENTRYPOINT}'
 
 // ---------- preset shape (single home for FE + BE; supersedes trpc.ts locals) ----------
 
@@ -53,6 +65,21 @@ export type PresetField = {
 
 export type PresetExtraDomain = { configKey: string; serviceName: string; internalPort: number }
 
+/** Marker `t` tag value on a 32267 that lists an embeddable app rather than a plain service. */
+export const PRESET_APP_TYPE_TAG = 'app'
+
+/**
+ * App payload on a 30063: everything relaykit needs to run the app's UI inside the dashboard.
+ * Services don't carry this; an app is a preset whose release does.
+ */
+export type PresetAppPayload = {
+  /** context keys the app wants in its launch URL (relay, server, relays, npub, …) — relaykit
+   * builds the query string from its own knowledge, the app only declares what it accepts. */
+  contextKeys: string[]
+  /** closed vocabulary of bridge capabilities (embeddedBridge.EMBEDDED_APP_GRANTS) */
+  grants?: EmbeddedAppGrant[]
+}
+
 /** Everything needed to deploy one release — the `content` JSON of a 30063. */
 export type PresetReleasePayload = {
   notes: string
@@ -64,6 +91,8 @@ export type PresetReleasePayload = {
   serviceName: string
   domainConfigKey?: string
   extraDomains?: PresetExtraDomain[]
+  /** present when this release ships an embeddable app (not just a headless service) */
+  app?: PresetAppPayload
 }
 
 /** Deployable preset metadata — the shape bundled metadata.json files, nostr releases, and
@@ -82,12 +111,14 @@ export type PresetMetadata = {
   requiredConfig: PresetField[]
   repo?: string
   icon?: string
+  app?: PresetAppPayload
 }
 
 /** Validate an untrusted JSON value (bundled metadata.json, custom-service env blob) as PresetMetadata. */
 export const parsePresetMetadata = (value: unknown): PresetMetadata | null => {
   if (!isPlainObject(value)) return null
   if (typeof value.id !== 'string' || typeof value.label !== 'string' || typeof value.internalPort !== 'number') return null
+  const app = parseAppPayload(value.app)
   return {
     id: value.id,
     label: value.label,
@@ -101,6 +132,7 @@ export const parsePresetMetadata = (value: unknown): PresetMetadata | null => {
     requiredConfig: parsePresetFields(value.requiredConfig),
     ...(typeof value.repo === 'string' ? { repo: value.repo } : {}),
     ...(typeof value.icon === 'string' ? { icon: value.icon } : {}),
+    ...(app ? { app } : {}),
   }
 }
 
@@ -119,7 +151,8 @@ export type ResolvedPreset = {
   readme?: string
   repo?: string
   icon?: string
-  /** provenance of this release (also written to the install record) */
+  /** app payload when this preset is an embeddable app; absent for plain services */
+  app?: PresetAppPayload
   source: {
     pubkey: string
     appId: string
@@ -158,6 +191,7 @@ export type PrefillPreset = {
   label: string
   summary?: string
   type?: string
+  isApp?: boolean
   repo?: string
   icon?: string
   readme?: string
@@ -261,6 +295,17 @@ const isValidPresetField = (v: unknown): v is PresetField => {
   return typeof v.id === 'string' && v.id.length > 0 && typeof v.name === 'string'
 }
 
+/** Validate an untrusted value as a PresetAppPayload (30063 content / custom-meta blob). */
+const parseAppPayload = (v: unknown): PresetAppPayload | null => {
+  if (!isPlainObject(v)) return null
+  // `embedded` is the host's own launch flag — a release must never declare it as a context key
+  const isValidContextKey = (k: unknown): k is string => typeof k === 'string' && k !== 'embedded' && /^[a-zA-Z][a-zA-Z0-9]*$/.test(k)
+  if (!Array.isArray(v.contextKeys) || v.contextKeys.length === 0 || !v.contextKeys.every(isValidContextKey)) return null
+  const grants = v.grants === undefined ? [] : Array.isArray(v.grants) && v.grants.every((g) => (EMBEDDED_APP_GRANTS as readonly string[]).includes(g as string)) ? v.grants as EmbeddedAppGrant[] : null
+  if (grants === null) return null
+  return { contextKeys: v.contextKeys as string[], ...(grants.length ? { grants } : {}) }
+}
+
 /** Validate + parse a 30063 release. Returns null unless the event is a well-formed relaykit release. */
 export const parseReleaseEvent = (event: NostrEvent): { payload: PresetReleasePayload; appId: string; version: string } | null => {
   if (event.kind !== PRESET_RELEASE_KIND) return null
@@ -278,7 +323,7 @@ export const parseReleaseEvent = (event: NostrEvent): { payload: PresetReleasePa
     return null
   }
   if (!isPlainObject(parsed)) return null
-  const { notes, files, config, internalPort, serviceName, domainConfigKey, extraDomains } = parsed
+  const { notes, files, config, internalPort, serviceName, domainConfigKey, extraDomains, app } = parsed
   if (typeof notes !== 'string') return null
   if (!isPlainObject(files) || Object.keys(files).length === 0) return null
   if (typeof files['docker-compose.yml'] !== 'string') return null
@@ -300,11 +345,14 @@ export const parseReleaseEvent = (event: NostrEvent): { payload: PresetReleasePa
       extraDomainList.push({ configKey: d.configKey, serviceName: d.serviceName, internalPort: d.internalPort })
     }
   }
+  const appPayload = app === undefined ? undefined : parseAppPayload(app)
+  if (app !== undefined && !appPayload) return null
+  // A path-routed app is served on its own port; its compose must route on the entrypoint
+  // relaykit assigns there, or its router would land on the dashboard's own origin.
+  if (appPayload && !domainConfigKey && !fileMap['docker-compose.yml'].includes(PRESET_APP_ENTRYPOINT_VAR)) return null
   if (JSON.stringify(parsed).length > PRESET_MAX_PAYLOAD_BYTES) return null
-
-  return { payload: { notes, files: fileMap, config, internalPort, serviceName, domainConfigKey, extraDomains: extraDomainList }, appId, version }
+  return { payload: { notes, files: fileMap, config, internalPort, serviceName, domainConfigKey, extraDomains: extraDomainList, ...(appPayload ? { app: appPayload } : {}) }, appId, version }
 }
-
 /** Validate a 32267 app listing. Returns display fields, or null if malformed. */
 export const parseAppEvent = (event: NostrEvent): {
   appId: string
@@ -313,6 +361,9 @@ export const parseAppEvent = (event: NostrEvent): {
   icon: string | null
   emoji: string | null
   type: string | null
+  /** all `t` tags — an embeddable app carries `t: app` alongside its service type */
+  types: string[]
+  isApp: boolean
   repository: string | null
   description: string
   currentReleaseId: string | null
@@ -322,13 +373,16 @@ export const parseAppEvent = (event: NostrEvent): {
   const appId = tagValue(event, 'd')
   const name = tagValue(event, 'name')
   if (!appId || !name) return null
+  const types = event.tags.filter((t) => t[0] === 't').map((t) => t[1]).filter((t): t is string => typeof t === 'string')
   return {
     appId,
     name,
     summary: tagValue(event, 'summary'),
     icon: tagValue(event, 'icon'),
     emoji: tagValue(event, 'emoji'),
-    type: tagValue(event, 't'),
+    type: types.find((t) => t !== PRESET_APP_TYPE_TAG) ?? null,
+    types,
+    isApp: types.includes(PRESET_APP_TYPE_TAG),
     repository: tagValue(event, 'repository'),
     description: event.content,
     currentReleaseId: tagValue(event, 'e'),
@@ -353,6 +407,7 @@ export const resolvePreset = (app: NostrEvent, release: NostrEvent): ResolvedPre
     requiredConfig: releaseInfo.payload.config,
     repo: appInfo.repository ?? undefined,
     icon: appInfo.emoji ?? appInfo.icon ?? undefined,
+    ...(releaseInfo.payload.app ? { app: releaseInfo.payload.app } : {}),
     source: { pubkey: release.pubkey, appId: releaseInfo.appId, version: releaseInfo.version, eventId: release.id },
     notes: releaseInfo.payload.notes,
     files: releaseInfo.payload.files,
@@ -370,6 +425,8 @@ export type PresetAppMeta = {
   emoji?: string
   icon?: string // image URL
   type?: string
+  /** embeddable app (adds the `t: app` marker tag; release payload must then carry `app`) */
+  isApp?: boolean
   repository?: string
 }
 
@@ -392,6 +449,7 @@ export const buildReleaseTemplate = (appId: string, version: string, payload: Pr
     serviceName: payload.serviceName,
     ...(payload.extraDomains ? { extraDomains: payload.extraDomains } : {}),
     ...(payload.domainConfigKey ? { domainConfigKey: payload.domainConfigKey } : {}),
+    ...(payload.app ? { app: payload.app } : {}),
   }),
 })
 
@@ -407,6 +465,7 @@ export const buildAppTemplate = (appId: string, meta: PresetAppMeta, currentRele
     ...(!meta.icon ? [] : [['icon', meta.icon]]),
     ...(!meta.emoji ? [] : [['emoji', meta.emoji]]),
     ...(!meta.type ? [] : [['t', meta.type]]),
+    ...(meta.isApp ? [['t', PRESET_APP_TYPE_TAG]] : []),
     ...(!meta.repository ? [] : [['repository', meta.repository]]),
     ...(currentReleaseId ? [['e', currentReleaseId, ...(relayHint ? [relayHint] : [])]] : []),
   ],

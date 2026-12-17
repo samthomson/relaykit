@@ -1,20 +1,18 @@
 import { RubixLoader, RubixLoaderColor } from '@samthomson/rubix-loader'
-import { ActionIcon, Box, Divider, Group, Modal, Text } from '@mantine/core'
-import { IconChevronRight, IconX } from '@tabler/icons-react'
+import { ActionIcon, Anchor, Box, Divider, Group, Modal, Text } from '@mantine/core'
+import { IconChevronRight, IconExternalLink, IconX } from '@tabler/icons-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { serviceTypeToRubixLoaderColor } from '../lib/serviceTypeColor'
-import { signNostrEvent, getNostrPublicKey } from '../lib/nostr'
+import { decryptWithExtension, signNostrEvent, getNostrPublicKey } from '../lib/nostr'
 import { EMBEDDED_BRIDGE, NIP98_KIND } from '../../../shared/embeddedBridge'
 import { isRecord, isStringRows } from '../../../shared/guards'
-import { buildEmbeddedAppSrc, EMBEDDABLE_APPS, type EmbeddableAppId, type SignPolicy } from './registry'
+import { buildAppSrc, type LaunchableApp, type SignPolicy } from './registry'
+import { bud11SignPolicy } from './bud11'
 
 type Props = {
-  appId?: EmbeddableAppId
-  context?: Record<string, string | undefined>
-  /** For apps served by a deployed service at its own domain (not in the registry): raw iframe url + label. */
-  externalSrc?: string
-  externalLabel?: string
-  /** Relay preset id (e.g. strfry/chapar) to refine the loader cube colour; app type comes from the registry. */
+  app: LaunchableApp
+  context: Record<string, string | undefined>
+  /** Relay preset id (e.g. strfry/chapar) to refine the loader cube colour; app type comes from the app itself. */
   presetId?: string | null
   onClose: () => void
 }
@@ -39,9 +37,25 @@ const replyTo = (event: MessageEvent, payload: Record<string, unknown>, targetOr
  */
 const nip98SignPolicy: SignPolicy = (event) => {
   if (!isRecord(event) || event.kind !== NIP98_KIND || typeof event.content !== 'string' || typeof event.created_at !== 'number' || !isStringRows(event.tags)) {
-    return { refusal: 'only kind 27235 http-auth events are signed for apps on their own domain' }
+    return { refusal: 'only kind 27235 http-auth events are signed for embedded apps' }
   }
   return { template: { kind: NIP98_KIND, content: event.content, tags: event.tags, created_at: event.created_at } }
+}
+
+/** The closed grant vocabulary → the host-side vetting code each name buys an app. */
+const SIGN_POLICIES: Record<string, SignPolicy> = { nip98: nip98SignPolicy, bud11: bud11SignPolicy }
+
+/** A policy accepting whatever any of the app's granted policies accepts — the app's grant union. */
+const unionSignPolicy = (grants: string[]): SignPolicy | undefined => {
+  const policies = grants.map((g) => SIGN_POLICIES[g]).filter(Boolean)
+  if (policies.length === 0) return undefined
+  return (event) => {
+    for (const policy of policies) {
+      const check = policy(event)
+      if ('template' in check) return check
+    }
+    return { refusal: 'this app is not granted signing for that kind of event' }
+  }
 }
 
 /** Runs the app's signing policy and signs exactly what it returns; every refusal comes back as its reason. */
@@ -56,13 +70,12 @@ const signFor = async (event: unknown, policy: SignPolicy | undefined): Promise<
   }
 }
 
-export const EmbeddedAppModal = ({ appId, context, externalSrc, externalLabel, presetId, onClose }: Props) => {
-  const app = appId ? EMBEDDABLE_APPS[appId] : { label: externalLabel ?? '', serviceType: null }
-  const src = appId ? buildEmbeddedAppSrc(appId, context ?? {}) : externalSrc!
+export const EmbeddedAppModal = ({ app, context, presetId, onClose }: Props) => {
+  const src = buildAppSrc(app, context)
   const [loaded, setLoaded] = useState(false)
   const iframeRef = useRef<HTMLIFrameElement>(null)
   const color = useMemo(
-    () => serviceTypeToRubixLoaderColor(app.serviceType, presetId),
+    () => serviceTypeToRubixLoaderColor(app.serviceType ?? null, presetId),
     [app.serviceType, presetId],
   )
   useEffect(() => {
@@ -72,25 +85,34 @@ export const EmbeddedAppModal = ({ appId, context, externalSrc, externalLabel, p
   // The bridge. An embedded app can't reach the user's session or extension by itself, so it asks
   // the dashboard: lend the session, say who the user is, sign an auth event. Exactly one sender
   // is ever served — the iframe this modal rendered — so none of it can be talked out of this
-  // window by anything else. Session and identity are for relaykit's own apps only, and what gets
-  // signed is whatever that app's registry entry allows.
+  // window by anything else. Everything the app gets is what its release's grants declared,
+  // nothing more.
   useEffect(() => {
-    const appOrigin = externalSrc ? new URL(externalSrc).origin : null
-    const signPolicy = appOrigin ? nip98SignPolicy : appId ? EMBEDDABLE_APPS[appId].sign : undefined
+    const appOrigin = new URL(src, window.location.href).origin
+    const maySession = app.grants.includes('session')
+    const mayIdentity = app.grants.includes('identity')
+    const mayDecrypt = app.grants.includes('decrypt')
+    const signPolicy = unionSignPolicy(app.grants)
     const onMessage = async (event: MessageEvent) => {
       if (event.source === null || event.source !== iframeRef.current?.contentWindow) return
-      // An app on its own domain is pinned to that origin as well as to being this modal's iframe.
-      if (appOrigin && event.origin !== appOrigin) return
-      const reply = (payload: Record<string, unknown>) => replyTo(event, payload, appOrigin ?? event.origin)
+      // The app is pinned to the origin its URL was built from, as well as to being this modal's iframe.
+      if (event.origin !== appOrigin) return
+      const reply = (payload: Record<string, unknown>) => replyTo(event, payload, appOrigin)
       const data: unknown = event.data
       if (!isRecord(data)) return
-      if (data.type === EMBEDDED_BRIDGE.TOKEN_REQUEST && appId) {
+      if (data.type === EMBEDDED_BRIDGE.TOKEN_REQUEST && maySession) {
         reply({ type: EMBEDDED_BRIDGE.TOKEN_RESULT, token: localStorage.getItem('relaykit_token'), npub: localStorage.getItem('relaykit_npub') })
-      } else if (data.type === EMBEDDED_BRIDGE.IDENTITY_REQUEST && appId) {
+      } else if (data.type === EMBEDDED_BRIDGE.IDENTITY_REQUEST && mayIdentity) {
         try {
           reply({ type: EMBEDDED_BRIDGE.IDENTITY_RESULT, pubkey: await getNostrPublicKey() })
         } catch (error) {
           reply({ type: EMBEDDED_BRIDGE.IDENTITY_RESULT, error: errorText(error) })
+        }
+      } else if (data.type === EMBEDDED_BRIDGE.DECRYPT_REQUEST && mayDecrypt && (data.nip === 'nip04' || data.nip === 'nip44') && typeof data.pubkey === 'string' && typeof data.ciphertext === 'string') {
+        try {
+          reply({ type: EMBEDDED_BRIDGE.DECRYPT_RESULT, id: data.id, plaintext: await decryptWithExtension(data.nip, data.pubkey, data.ciphertext) })
+        } catch (error) {
+          reply({ type: EMBEDDED_BRIDGE.DECRYPT_RESULT, id: data.id, error: errorText(error) })
         }
       } else if (data.type === EMBEDDED_BRIDGE.SIGN_REQUEST) {
         reply({ type: EMBEDDED_BRIDGE.SIGN_RESULT, id: data.id, ...(await signFor(data.event, signPolicy)) })
@@ -98,7 +120,7 @@ export const EmbeddedAppModal = ({ appId, context, externalSrc, externalLabel, p
     }
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
-  }, [appId, externalSrc])
+  }, [src, app.grants])
 
   return (
     <Modal
@@ -145,9 +167,17 @@ export const EmbeddedAppModal = ({ appId, context, externalSrc, externalLabel, p
               </Text>
             </Box>
           </Group>
-          <ActionIcon variant="subtle" color="gray" size="lg" onClick={onClose} aria-label="close" radius={0}>
-            <IconX size={18} />
-          </ActionIcon>
+          <Group gap={4} wrap="nowrap">
+            {/* The app in its own tab: a full page on the app's origin, with the user's extension. */}
+            <Anchor href={src} target="_blank" rel="noreferrer">
+              <ActionIcon variant="subtle" color="gray" size="lg" aria-label="open in new tab" radius={0}>
+                <IconExternalLink size={16} />
+              </ActionIcon>
+            </Anchor>
+            <ActionIcon variant="subtle" color="gray" size="lg" onClick={onClose} aria-label="close" radius={0}>
+              <IconX size={18} />
+            </ActionIcon>
+          </Group>
         </Group>
       </Box>
       <Divider />
@@ -176,6 +206,8 @@ export const EmbeddedAppModal = ({ appId, context, externalSrc, externalLabel, p
           ref={iframeRef}
           src={src}
           title={app.label}
+          // Apps never share the dashboard's origin (their own domain, or the apps port), so the
+          // browser keeps their storage and session apart; the bridge below is the only way in.
           allow="clipboard-read; clipboard-write"
           onLoad={() => setLoaded(true)}
           style={{

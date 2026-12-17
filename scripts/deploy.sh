@@ -63,7 +63,7 @@ if [[ "$REBUILD" == true ]]; then
   echo ""
 
   echo "==> Recreating containers (short downtime)..."
-  run_remote "docker compose --profile prod up -d"
+  run_remote "docker compose --profile prod up -d --remove-orphans"
   echo ""
 
   echo "==> Refreshing Traefik routing state..."

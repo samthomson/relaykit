@@ -11,6 +11,7 @@ import { AccountModal } from './components/AccountModal';
 import { NavServerSummary } from './components/NavServerSummary';
 import { DebugPage } from './pages/DebugPage';
 import { AppsPage } from './pages/AppsPage';
+import { MigrateAppsPage } from './pages/MigrateAppsPage';
 import { CreatePage } from './pages/CreatePage';
 import { SettingsPage } from './pages/SettingsPage';
 import { LoginScreen } from './pages/LoginScreen';
@@ -106,11 +107,13 @@ const App = () => {
     return [RubixLoaderColor.RelayKit, ...Array.from(seen).filter((color) => color !== RubixLoaderColor.RelayKit)];
   }, [services]);
 
+  // installed apps are not services — they live on the apps page
+  const listedServices = useMemo(() => services.filter(s => !s.isApp), [services]);
   const serviceCountTooltip = useMemo(() => {
-    const relays = services.filter(s => s.type === SERVICE_TYPE.RELAY).length;
-    const blossoms = services.filter(s => s.type === SERVICE_TYPE.BLOSSOM).length;
-    const npanels = services.filter(s => s.type === SERVICE_TYPE.NPANEL).length;
-    const other = services.length - relays - blossoms - npanels;
+    const relays = listedServices.filter(s => s.type === SERVICE_TYPE.RELAY).length;
+    const blossoms = listedServices.filter(s => s.type === SERVICE_TYPE.BLOSSOM).length;
+    const npanels = listedServices.filter(s => s.type === SERVICE_TYPE.NPANEL).length;
+    const other = listedServices.length - relays - blossoms - npanels;
     return [
       relays > 0 && `${relays} relay${relays !== 1 ? 's' : ''}`,
       blossoms > 0 && `${blossoms} blossom${blossoms !== 1 ? 's' : ''}`,
@@ -201,9 +204,9 @@ const App = () => {
               to="/"
               label="services"
               pl={20}
-              rightSection={services.length > 0 ? (
+              rightSection={listedServices.length > 0 ? (
                 <Tooltip label={<Text size="xs" style={{ whiteSpace: 'pre' }}>{serviceCountTooltip}</Text>} withArrow>
-                  <Text size="xs" c="dimmed">{services.length}</Text>
+                  <Text size="xs" c="dimmed">{listedServices.length}</Text>
                 </Tooltip>
               ) : undefined}
               onClick={closeMobileMenu}
@@ -226,6 +229,8 @@ const App = () => {
             <Route path="/" element={<ServicesHomeRoute />} />
             <Route path="/debug" element={<DebugPage />} />
             <Route path="/apps" element={<AppsPage />} />
+            {/* TEMP: publishes the bundled apps as nostr events — remove once they are in the catalog */}
+            <Route path="/migrate-apps" element={<MigrateAppsPage />} />
             <Route path="/insights" element={<InsightsPage />} />
             <Route path="/create" element={<CreatePage />} />
             <Route path="/settings" element={<SettingsPage />} />

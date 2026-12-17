@@ -11,7 +11,7 @@ RUN yarn install --frozen-lockfile --network-timeout 600000 2>/dev/null || yarn 
 COPY app/shared ./shared
 COPY app/apps/notif-hub ./apps/notif-hub
 # The deployed service owns its domain, so the SPA is served from the root path.
-RUN cd apps/notif-hub && NH_BASE=/ yarn build
+RUN cd apps/notif-hub && APP_BASE=/ yarn build
 
 FROM node:22-alpine
 

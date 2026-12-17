@@ -28,6 +28,7 @@ import { useLoggedInAccounts } from '@/hooks/useLoggedInAccounts';
 import LoginDialog from '@/components/auth/LoginDialog';
 import { CopyControl } from '@/components/CopyControl';
 import { getKindPillColors } from '@/lib/utils';
+import { bridgeDecrypt, isEmbedded } from '@/lib/bridge';
 
 type ConnectionState = 'disconnected' | 'connecting' | 'connected';
 
@@ -635,8 +636,19 @@ const Index = () => {
     setIsDecrypting(true);
     try {
       const { nip, otherPubkey } = encryptedEventMeta;
-      let plaintext: string;
-      if (user) {
+      let plaintext: string | null = null;
+      // Embedded in the dashboard (cross-origin frame): the extension usually does not inject — ask via the bridge first.
+      let bridgeError = '';
+      if (isEmbedded()) {
+        try {
+          plaintext = await bridgeDecrypt(nip, otherPubkey, selectedEvent.content);
+        } catch (e) {
+          bridgeError = e instanceof Error ? e.message : String(e);
+        }
+      }
+      // Without an app login there is nothing else to try in-frame, so the bridge reason is the answer.
+      if (plaintext === null && bridgeError && !user) throw new Error(`dashboard decrypt failed: ${bridgeError}`);
+      if (plaintext === null && user) {
         // Relay-explorer authenticated: use the nostrify signer.
         if (nip === 'nip04') {
           if (!user.signer.nip04) throw new Error('signer does not support NIP-04');
@@ -645,9 +657,11 @@ const Index = () => {
           if (!user.signer.nip44) throw new Error('signer does not support NIP-44');
           plaintext = await user.signer.nip44.decrypt(otherPubkey, selectedEvent.content);
         }
-      } else {
+      }
+      if (plaintext === null && !user) {
         // Fall back to the browser extension (NIP-07) which RelayKit already uses.
-        const nostr = (window as unknown as { nostr?: { nip04?: { decrypt: (pk: string, ct: string) => Promise<string> }; nip44?: { decrypt: (pk: string, ct: string) => Promise<string> } } }).nostr;
+        type Nip07Decryptor = { nip04?: { decrypt(pk: string, ct: string): Promise<string> }; nip44?: { decrypt(pk: string, ct: string): Promise<string> } }
+        const nostr = (window as unknown as { nostr?: Nip07Decryptor }).nostr;
         if (!nostr) throw new Error('no signer available — log in via authenticate or install a Nostr extension');
         if (nip === 'nip04') {
           if (!nostr.nip04) throw new Error('extension does not support NIP-04');

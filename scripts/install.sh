@@ -91,7 +91,7 @@ echo "✓ wrote .env (owner=$OWNER_NPUB, domain=$RELAYKIT_HOST)"
 docker network inspect dokploy-network >/dev/null 2>&1 || docker network create dokploy-network
 
 echo "Starting RelayKit (prod)..."
-docker compose --profile prod up -d
+docker compose --profile prod up -d --remove-orphans
 
 echo "Waiting for Dokploy..."
 until curl -sf http://localhost:3020/ > /dev/null 2>&1; do sleep 2; done
@@ -102,6 +102,11 @@ until curl -sf http://localhost:3020/ > /dev/null 2>&1; do sleep 2; done
 docker compose --profile prod restart dokploy-traefik-prod
 echo "✓ Dokploy is up; traefik reloaded"
 
+# Open the apps port block when the host firewall is active (idempotent).
+if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q 'Status: active'; then
+  ufw allow 24500:24563/tcp >/dev/null
+fi
+
 # Sync the owner npub into the running instance (makes re-runs able to change the owner)
 docker compose exec -T relaykit-prod sh -lc "mkdir -p /app/.relaykit && printf '%s' '$OWNER_NPUB' > /app/.relaykit/owner-npub"
 echo "✓ owner npub synced"
@@ -110,4 +115,5 @@ OWNER_NPUB="$OWNER_NPUB" ADMIN_PASSWORD="$ADMIN_PASSWORD" ./scripts/setup-relayk
 
 echo ""
 echo "Done. RelayKit will be live at https://$RELAYKIT_HOST once Traefik issues the cert (~30s)."
+echo "Each app gets its own address on https://$RELAYKIT_HOST (ports 24500-24563, assigned automatically)."
 echo "Owner: $OWNER_NPUB"

@@ -4,8 +4,9 @@ import { IconExternalLink } from '@tabler/icons-react';
 import { useDisclosure } from '@mantine/hooks';
 import { SimplePool } from 'nostr-tools/pool';
 import { toast } from 'sonner';
-import { bumpPatch, buildAppTemplate, buildReleaseTemplate, isValidPresetVersion, type CatalogEntry, type ExtraFile, type PrefillPreset, type PresetExtraDomain, type PresetField, type PresetReleasePayload } from '../../../shared/preset-events';
+import { bumpPatch, buildAppTemplate, buildReleaseTemplate, isValidPresetVersion, PRESET_APP_ENTRYPOINT_VAR, type CatalogEntry, type ExtraFile, type PrefillPreset, type PresetExtraDomain, type PresetField, type PresetReleasePayload } from '../../../shared/preset-events';
 import { SERVICE_TYPE, type ServiceType } from '../../../shared/serviceType';
+import { EMBEDDED_APP_CONTEXT_KEYS, EMBEDDED_APP_GRANTS, type EmbeddedAppGrant } from '../../../shared/embeddedBridge';
 import { trpc } from '../trpc';
 import { FormSection } from '../components/FormSection';
 import { IconUploaderModal } from '../components/IconUploaderModal';
@@ -59,6 +60,9 @@ export const CreatePage = () => {
   const [summary, setSummary] = useState('');
   const [description, setDescription] = useState('');
   const [repository, setRepository] = useState('');
+  const [isApp, setIsApp] = useState(false);
+  const [contextKeys, setContextKeys] = useState<string[]>([]);
+  const [grants, setGrants] = useState<EmbeddedAppGrant[]>([]);
   const [compose, setCompose] = useState(COMPOSE_SCAFFOLD);
   const [extraFiles, setExtraFiles] = useState<ExtraFile[]>([]);
   const [configFields, setConfigFields] = useState<PresetField[]>([]);
@@ -93,6 +97,7 @@ export const CreatePage = () => {
             version: p.source.version,
             eventId: p.source.eventId,
             readme: p.readme,
+            isApp: p.app !== undefined,
           })),
         );
       } catch {
@@ -105,7 +110,11 @@ export const CreatePage = () => {
   const appId = fixedAppId ?? slugify(name);
   const derivedRouting = useMemo(() => routingFromCompose(compose), [compose]);
   const routingOk = !!derivedRouting.serviceName && !!derivedRouting.port;
-  const formValid = appId.length > 0 && !!name.trim() && compose.includes('services:') && routingOk;
+  // A path-routed app (no domain of its own) is served on its own port: its compose must route on
+  // the entrypoint relaykit assigns there, or it would land on the dashboard's own origin.
+  const pathRoutedApp = isApp && !domainConfigKey.trim();
+  const needsAppEntrypoint = pathRoutedApp && !compose.includes(PRESET_APP_ENTRYPOINT_VAR);
+  const formValid = appId.length > 0 && !!name.trim() && compose.includes('services:') && routingOk && (!isApp || contextKeys.length > 0) && !needsAppEntrypoint;
 
 
 const prefillFrom = async (eventId: string) => {
@@ -124,7 +133,9 @@ const prefillFrom = async (eventId: string) => {
     }
     setConfigFields(release.payload.config ?? []);
     setDomainConfigKey(release.payload.domainConfigKey ?? '');
-    setExtraDomains(release.payload.extraDomains ?? []);
+    setIsApp(!!release.payload.app);
+    setContextKeys(release.payload.app?.contextKeys ?? []);
+    setGrants(release.payload.app?.grants ?? []);
     setCompose(release.payload.files['docker-compose.yml'] ?? COMPOSE_SCAFFOLD);
     setExtraFiles(
       Object.entries(release.payload.files)
@@ -149,6 +160,8 @@ const prefillFrom = async (eventId: string) => {
         type,
         icon: emoji || undefined,
         serviceName: derivedRouting.serviceName || undefined,
+        ...(domainConfigKey.trim() ? { domainConfigKey: domainConfigKey.trim().toUpperCase() } : {}),
+        ...(isApp && contextKeys.length > 0 ? { app: { contextKeys, ...(grants.length > 0 ? { grants } : {}) } } : {}),
       });
       toast.success(result.message);
     } catch (e: unknown) {
@@ -184,6 +197,7 @@ const prefillFrom = async (eventId: string) => {
           ? { extraDomains: extraDomains.filter((d) => d.configKey.trim() && d.serviceName.trim()).map((d) => ({ configKey: d.configKey.trim().toUpperCase(), serviceName: d.serviceName.trim(), internalPort: Number(d.internalPort) })) }
           : {}),
         serviceName: derivedRouting.serviceName,
+        ...(isApp && contextKeys.length > 0 ? { app: { contextKeys, ...(grants.length > 0 ? { grants } : {}) } } : {}),
       };
       const releaseTemplate = buildReleaseTemplate(appId, version, payload);
       const release = await signNostrEvent({
@@ -194,7 +208,7 @@ const prefillFrom = async (eventId: string) => {
       });
       const appTemplate = buildAppTemplate(
         appId,
-        { name, summary, description, emoji: emoji || undefined, icon: iconUrl.trim() || undefined, type, repository: repository || undefined },
+        { name, summary, description, emoji: emoji || undefined, icon: iconUrl.trim() || undefined, type, repository: repository || undefined, ...(isApp ? { isApp: true } : {}) },
         release.id,
       );
       const app = await signNostrEvent({
@@ -302,6 +316,38 @@ const prefillFrom = async (eventId: string) => {
               <TextInput label="emoji fallback" placeholder="⚡" value={emoji} onChange={(e) => setEmoji(e.currentTarget.value)} w={120} />
             </Stack>
           </div>
+          <Switch
+            label="embeddable app"
+            description={`installs from the apps page and runs inside the relaykit dashboard — a path-routed app's compose routes on entrypoints=${PRESET_APP_ENTRYPOINT_VAR} (no domain needed)`}
+            checked={isApp}
+            onChange={(e) => setIsApp(e.currentTarget.checked)}
+          />
+          {isApp && (
+            <Stack gap="xs">
+              <div>
+                <Text size="sm" fw={500}>context keys</Text>
+                <Text size="xs" c="dimmed" mb={6}>what relaykit passes into the app's launch url</Text>
+                <Chip.Group multiple value={contextKeys} onChange={setContextKeys}>
+                  <Group gap="xs">
+                    {EMBEDDED_APP_CONTEXT_KEYS.map((key) => (
+                      <Chip key={key} value={key} size="sm" color="relaykit">{key}</Chip>
+                    ))}
+                  </Group>
+                </Chip.Group>
+              </div>
+              <div>
+                <Text size="sm" fw={500}>bridge grants</Text>
+                <Text size="xs" c="dimmed" mb={6}>what the app may ask the dashboard for — session, identity, vetted signing</Text>
+                <Chip.Group multiple value={grants} onChange={(values) => setGrants(values.filter((v): v is EmbeddedAppGrant => (EMBEDDED_APP_GRANTS as readonly string[]).includes(v)))}>
+                  <Group gap="xs">
+                    {EMBEDDED_APP_GRANTS.map((grant) => (
+                      <Chip key={grant} value={grant} size="sm" color="relaykit">{grant}</Chip>
+                    ))}
+                  </Group>
+                </Chip.Group>
+              </div>
+            </Stack>
+          )}
           <TextInput
             label="summary"
             description="one line shown next to the service in catalogs"
@@ -467,6 +513,12 @@ const prefillFrom = async (eventId: string) => {
           />
           {!routingOk && (
             <Text size="xs" c="red">couldn't find a service with an exposed port in your compose — add an expose: entry.</Text>
+          )}
+          {needsAppEntrypoint && (
+            <Text size="xs" c="red">
+              a path-routed app is served on its own port — its traefik router needs{' '}
+              <Text span ff="monospace">entrypoints={PRESET_APP_ENTRYPOINT_VAR}</Text> (relaykit fills it in at install), or give the app a domain field instead.
+            </Text>
           )}
           <div>
             <Text size="sm" fw={500} mb={6}>extra files</Text>

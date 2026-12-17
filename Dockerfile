@@ -16,15 +16,10 @@ COPY app/apps/hello-world/package.json ./apps/hello-world/
 COPY app/apps/notif-hub/package.json ./apps/notif-hub/
 RUN yarn install --frozen-lockfile --network-timeout 600000
 
-# Copy sources and build frontend + each embedded app.
+# Copy sources and build the frontend (apps ship as their own images, not bundled).
 COPY app/frontend ./frontend
 COPY app/shared ./shared
-COPY app/apps ./apps
 RUN cd frontend && yarn build
-RUN yarn workspace app-relay-explorer build
-RUN yarn workspace app-blossom-explorer build
-RUN yarn workspace app-nsite-explorer build
-RUN yarn workspace app-grasp-explorer build
 
 FROM node:22-alpine
 
@@ -42,7 +37,7 @@ ENV PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium-browser
 
 WORKDIR /app
 
-# Install workspace runtime deps (root + backend; frontend + embedded apps are prebuilt static).
+# Install workspace runtime deps (root + backend; the frontend is prebuilt static).
 COPY app/package.json app/yarn.lock ./
 COPY app/frontend/package.json ./frontend/
 COPY app/backend/package.json ./backend/
@@ -67,18 +62,12 @@ COPY app/backend ./backend
 COPY app/shared ./shared
 COPY --from=builder /build/frontend/dist ./frontend/dist
 
-# Mount each embedded app's built dist under frontend/dist/apps/<id>/.
-COPY --from=builder /build/apps/relay-explorer/dist ./frontend/dist/apps/relay-explorer
-COPY --from=builder /build/apps/blossom-explorer/dist ./frontend/dist/apps/blossom-explorer
-COPY --from=builder /build/apps/nsite-explorer/dist ./frontend/dist/apps/nsite-explorer
-COPY --from=builder /build/apps/grasp-explorer/dist ./frontend/dist/apps/grasp-explorer
-
 # Copy scripts
 COPY scripts/automate-dokploy-setup.js /app/scripts/
 COPY scripts/docker-entrypoint.sh /docker-entrypoint.sh
 RUN chmod +x /docker-entrypoint.sh
 
-EXPOSE 4000 5173 5174 5175 5176 5178
+EXPOSE 4000 25173 25174 25175 25176 25178
 
 ENTRYPOINT ["/docker-entrypoint.sh"]
 CMD ["yarn", "dev"]

@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev:server": "tsx watch server/index.ts",
-    "dev:client": "vite --host --port 5177",
+    "dev:client": "vite --host --port 25177",
     "build": "vite build -l error",
     "start": "NODE_ENV=production node --import tsx server/index.ts"
   },

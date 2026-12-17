@@ -15,6 +15,7 @@ import type { ServiceInsightsResponse } from '../../../shared/insights';
 import { formatBytesRounded } from '../../../shared/format';
 import type { ServiceFact } from '../../../shared/serviceFacts';
 import { EmbeddedAppModal } from '../embedded/EmbeddedAppModal';
+import { appsOrigin, parseGrants, type LaunchableApp } from '../embedded/registry';
 import { AddServicePresetModal } from '../components/AddServicePresetModal';
 import { presetUpdateLabel, type CatalogEntry, type PresetUpdatesByComposeId } from '../../../shared/preset-events';
 import { NsiteDeployFields, buildNsiteDeployDefaults, prepareNsiteConfigForSave } from '../components/NsiteDeployFields';
@@ -80,7 +81,7 @@ const formatBytesPerSecondRounded = (bytesPerSec: number | null): string => {
 const isImageIcon = (icon: string): boolean =>
   /^https?:\/\//.test(icon) || icon.startsWith('/') || /\.(png|jpe?g|gif|webp|svg)$/i.test(icon)
 
-const renderIcon = (icon: string | undefined, size: number): ReactNode => {
+export const renderIcon = (icon: string | undefined, size: number): ReactNode => {
   if (!icon) return null
   if (!isImageIcon(icon)) return <span style={{ fontSize: Math.max(12, size - 6), lineHeight: 1 }}>{icon}</span>
   return (
@@ -295,7 +296,7 @@ const MoveServiceModal = ({
 };
 
 /** Catalog entry as consumed by the picker + deploy modal (bundled + nostr presets share `label`). */
-const toPickerPreset = (p: CatalogEntry) => ({ ...p, version: p.source.version });
+export const toPickerPreset = (p: CatalogEntry) => ({ ...p, version: p.source.version });
 
 const AddServiceButton = ({
   preselectedEnvironmentId,
@@ -329,7 +330,7 @@ const AddServiceButton = ({
             return null;
           }),
         ]);
-        const presets = (catalogResult?.presets ?? []).map(toPickerPreset);
+        const presets = (catalogResult?.presets ?? []).filter((p: CatalogEntry) => !p.app).map(toPickerPreset);
         setPresets(presets);
         setInstanceHost(catalogResult?.instanceHost ?? null);
         setEnvironments(
@@ -349,7 +350,7 @@ const AddServiceButton = ({
   const handleSelectPreset = (preset: any) => {
     setPickerOpen(false);
     setSelectedPreset(preset);
-    const isNsite = isNpanelType(preset.type);
+    const isNsite = isNpanelType(preset.type) && !preset.app;
     const defaults = isNsite
       ? buildNsiteDeployDefaults(preset, npub)
       : Object.fromEntries(
@@ -367,7 +368,7 @@ const AddServiceButton = ({
     setLoading(true);
     setDeployResult(null);
     try {
-      const isNsite = isNpanelType(selectedPreset.type);
+      const isNsite = isNpanelType(selectedPreset.type) && !selectedPreset.app;
       const config = isNsite ? prepareNsiteConfigForSave(payload.config) : payload.config;
       await trpc.deployService.mutate({
         source: selectedPreset.source,
@@ -391,7 +392,7 @@ const AddServiceButton = ({
     // force a fresh catalog fetch so freshly published presets appear immediately
     trpc.presetCatalog.query({ refresh: true })
       .then((catalog) => {
-        setPresets(catalog.presets.map(toPickerPreset));
+        setPresets(catalog.presets.filter((p: CatalogEntry) => !p.app).map(toPickerPreset));
         setCatalogError(null);
       })
       .catch((e: unknown) => setCatalogError(e instanceof Error ? e.message : String(e)));
@@ -469,6 +470,7 @@ const ServiceCard = ({
   onMove,
   allEnvironments,
   availableRelays,
+  apps,
   showDetails,
   presetUpdate,
   onUpdated,
@@ -494,6 +496,8 @@ const ServiceCard = ({
   onMove: (composeId: string, targetEnvironmentId: string) => void;
   allEnvironments: { environmentId: string; label: string }[];
   availableRelays: string[];
+  /** installed embeddable apps by app id — data/app buttons appear only for installed apps */
+  apps: Map<string, LaunchableApp>;
   showDetails: boolean;
   presetUpdate?: { hasUpdate: boolean; newVersion: string | null; notes: string | null } | null;
   onUpdated?: () => void;
@@ -547,12 +551,12 @@ const ServiceCard = ({
   const showCanonical = npanel && canonicalHost && canonicalHost !== publicHost;
   const httpsUrl = publicHost ? `https://${publicHost}` : '';
   const wssUrl = publicHost ? `wss://${publicHost}` : '';
-  // Apps on their own domain get the same context params as registry-embedded ones.
-  const notifAppSrc = `${httpsUrl}/?${new URLSearchParams({
-    embedded: '1',
-    ...(ownerNpub ? { npub: ownerNpub } : {}),
-    ...(availableRelays.length > 0 ? { relays: availableRelays.join(',') } : {}),
-  })}`;
+  // Apps on their own domain get the same context params as registry-embedded ones did.
+  const relayApp = apps.get('relay-explorer');
+  const blossomApp = apps.get('blossom-explorer');
+  const nsiteApp = apps.get('nsite-explorer');
+  const graspApp = apps.get('grasp-explorer');
+  const notifApp = apps.get('notif-hub');
   const titleHost = domain ? publicHost ?? domain.host : service.name;
   const statusNorm = String(service.status ?? '').toLowerCase();
   const moveTargets = allEnvironments.filter((env) => env.environmentId !== service.environmentId);
@@ -656,47 +660,48 @@ const ServiceCard = ({
 
   return (
     <>
-      {showExplorer && domain && (
+      {showExplorer && relayApp?.origin && (
         <EmbeddedAppModal
-          appId="relay-explorer"
-          context={{ relay: wssUrl, relays: availableRelays.join(',') }}
+          app={relayApp}
+          context={{ relay: wssUrl, relays: availableRelays.join(','), npub: ownerNpub ?? undefined }}
           presetId={service.presetId}
           onClose={() => setShowExplorer(false)}
         />
       )}
-      {showBlossomExplorer && domain && (
+      {showBlossomExplorer && blossomApp?.origin && (
         <EmbeddedAppModal
-          appId="blossom-explorer"
+          app={blossomApp}
           context={{ server: httpsUrl, serviceId: service.composeId }}
           presetId={service.presetId}
           onClose={() => setShowBlossomExplorer(false)}
         />
       )}
-      {showNsiteExplorer && domain && (
+      {showNsiteExplorer && nsiteApp?.origin && (
         <EmbeddedAppModal
-          appId="nsite-explorer"
+          app={nsiteApp}
           context={{
             gateway: httpsUrl,
             pubkey: service.nsiteSiteNpub,
             siteD: service.nsiteSiteD,
             relays: service.nsiteRelays,
+            owner: ownerNpub ?? undefined,
           }}
           presetId={service.presetId}
           onClose={() => setShowNsiteExplorer(false)}
         />
       )}
-      {showGraspExplorer && domain && (
+      {showGraspExplorer && graspApp?.origin && (
         <EmbeddedAppModal
-          appId="grasp-explorer"
+          app={graspApp}
           context={{ relay: wssUrl, server: httpsUrl }}
           presetId={service.presetId}
           onClose={() => setShowGraspExplorer(false)}
         />
       )}
-      {showNotifApp && domain && (
+      {showNotifApp && notifApp?.origin && (
         <EmbeddedAppModal
-          externalSrc={notifAppSrc}
-          externalLabel="pulse"
+          app={notifApp}
+          context={{ npub: ownerNpub ?? undefined, relays: availableRelays.join(',') }}
           presetId={service.presetId}
           onClose={() => setShowNotifApp(false)}
         />
@@ -943,7 +948,7 @@ const ServiceCard = ({
                         >
                           config
                         </Button>
-                        {domain && isRelayType(service.type) && (
+                        {domain && isRelayType(service.type) && relayApp?.origin && (
                           <Button
                             size="xs"
                             variant="light"
@@ -955,7 +960,7 @@ const ServiceCard = ({
                             data
                           </Button>
                         )}
-                        {domain && service.type === SERVICE_TYPE.BLOSSOM && (
+                        {domain && service.type === SERVICE_TYPE.BLOSSOM && blossomApp?.origin && (
                           <Button
                             size="xs"
                             variant="light"
@@ -967,7 +972,7 @@ const ServiceCard = ({
                             data
                           </Button>
                         )}
-                        {domain && isNpanelType(service.type) && (
+                        {domain && isNpanelType(service.type) && nsiteApp?.origin && (
                           <Button
                             size="xs"
                             variant="light"
@@ -979,7 +984,7 @@ const ServiceCard = ({
                             data
                           </Button>
                         )}
-                        {domain && service.presetId === 'grasp' && (
+                        {domain && service.presetId === 'grasp' && graspApp?.origin && (
                           <Button
                             size="xs"
                             variant="light"
@@ -991,7 +996,7 @@ const ServiceCard = ({
                             data
                           </Button>
                         )}
-                        {domain && service.presetId === 'notif-hub' && (
+                        {domain && service.presetId === 'notif-hub' && notifApp?.origin && (
                           <Button
                             size="xs"
                             variant="light"
@@ -1130,6 +1135,25 @@ export const ServiceList = () => {
       ),
     [services],
   );
+
+  /** Installed embeddable apps by id — built from the app composes the services list hides. */
+  const launchableApps = useMemo(() => {
+    const map = new Map<string, LaunchableApp>()
+    for (const service of services) {
+      if (!service?.isApp || !service?.presetId) continue
+      map.set(service.presetId, {
+        id: service.presetId,
+        label: service.serviceType || service.name,
+        serviceType: service.type ?? null,
+        contextKeys: service.contextKeys ?? [],
+        grants: parseGrants(service.grants),
+        ...(service.domains?.[0]?.host
+          ? { origin: `https://${service.domains[0].host}` }
+          : { basePath: `/apps/${service.presetId}`, ...(service.appPort ? { origin: appsOrigin(service.appPort) } : {}) }),
+      })
+    }
+    return map
+  }, [services])
 
   const loadData = async () => {
     setDokployConnectionError(null);
@@ -1535,7 +1559,7 @@ export const ServiceList = () => {
     ...project,
     environments: project.environments.map((env: any) => ({
       ...env,
-      services: services.filter((s: any) => s.environmentId === env.environmentId),
+      services: services.filter((s: any) => s.environmentId === env.environmentId && !s.isApp),
     })),
   }));
 
@@ -1734,6 +1758,7 @@ export const ServiceList = () => {
                                   onMove={handleMoveService}
                                   allEnvironments={allEnvironments}
                                   availableRelays={availableRelays}
+                                  apps={launchableApps}
                                   showDetails={showDetails}
                                   summary={serviceOverviewSummaries[service.composeId] ?? null}
                                   facts={serviceFactsByComposeId[service.composeId] ?? []}
@@ -1821,6 +1846,7 @@ export const ServiceList = () => {
                                       onMove={handleMoveService}
                                       allEnvironments={allEnvironments}
                                       availableRelays={availableRelays}
+                                      apps={launchableApps}
                                       showDetails={showDetails}
                                       summary={serviceOverviewSummaries[service.composeId] ?? null}
                                       facts={serviceFactsByComposeId[service.composeId] ?? []}
@@ -1948,7 +1974,7 @@ export const ServiceList = () => {
   );
 };
 
-const DeployModal = ({
+export const DeployModal = ({
   preset,
   initialConfig,
   loading,
@@ -1978,7 +2004,7 @@ const DeployModal = ({
     return acc;
   }, {});
   const groupNames = Object.keys(byGroup);
-  const isNsite = isNpanelType(preset.type);
+  const isNsite = isNpanelType(preset.type) && !preset.app;
   const form = useForm<Record<string, string>>({
     initialValues: { environmentId: initialEnvironmentId || '', ...initialConfig },
     validateInputOnChange: true,

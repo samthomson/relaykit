@@ -16,6 +16,8 @@ import {
   SERVER_INSIGHTS,
   SERVICE_INSIGHTS,
   COMPOSE_PROJECT_LABEL,
+  RELAYKIT_APPS_PORT_START,
+  RELAYKIT_APPS_PORT_END,
 } from './constants'
 import {
   DOCKER_SOCKET_PATH,
@@ -43,7 +45,8 @@ import { applyNsiteHostnameToEnv, finalizeNsiteRouterEnv, normalizeNpanelNip05Us
 import { createServerInsightsCollector, trimInsightPointsToWindow, type ServiceInsightsResponse } from '../../shared/insights'
 import { checkForUpdate, getNostrCatalog, getReleaseEventById, getReleaseVersionsByAuthor, getReleasesFor, resetCatalogCache, resolveCatalogPreset, type PresetUpdate } from './presetNostr'
 import { fetchNip65Relays } from './nostr'
-import { PRESET_ENV_KEYS, comparePresetVersions, parsePresetMetadata, parseReleaseEvent, resolvePreset, type PresetField, type PresetMetadata, type PresetUpdateDiff, type ResolvedPreset } from '../../shared/preset-events'
+import { PRESET_APP_ENTRYPOINT_VAR, PRESET_ENV_KEYS, comparePresetVersions, parsePresetMetadata, parseReleaseEvent, resolvePreset, type PresetAppPayload, type PresetField, type PresetMetadata, type PresetUpdateDiff, type ResolvedPreset } from '../../shared/preset-events'
+import { EMBEDDED_APP_GRANTS, type EmbeddedAppGrant } from '../../shared/embeddedBridge'
 
 const t = initTRPC.context<{ auth: AuthContext | null; noBootstrapKey?: boolean; host?: string }>().create()
 const serverInsightsCollector = createServerInsightsCollector(SERVER_INSIGHTS)
@@ -171,18 +174,18 @@ const ensureADefaultProjectExistsForServices = async (): Promise<{ projectId: st
     return { projectId: project.projectId, environmentId: envId }
   }
   
+  // project.create answers { project, environment } (see createProject below)
   const created = await dokployFetch('/api/project.create', {
     method: 'POST',
     body: JSON.stringify({ name: DEFAULT_PROJECT_NAME, description: 'Ungrouped services deployed via RelayKit' }),
   })
-  
-  const all = await dokployFetch('/api/project.all')
-  project = all.find((p: { projectId: string }) => p.projectId === created.projectId)
-  const environmentId = project?.environments?.[0]?.environmentId
-  if (!environmentId) {
-    throw new Error(`No environment after project create. Project: ${JSON.stringify(project)}`)
+
+  const projectId = created.project?.projectId
+  const environmentId = created.environment?.environmentId
+  if (!projectId || !environmentId) {
+    throw new Error(`No environment after project create. Project: ${JSON.stringify(created)}`)
   }
-  return { projectId: created.projectId, environmentId }
+  return { projectId, environmentId }
 }
 
 /** Create a dokploy compose from a rendered template + env vars, register domains, deploy. Shared by every deploy path. */
@@ -220,6 +223,45 @@ const createAndDeployCompose = async (opts: {
     body: JSON.stringify({ composeId: createCompose.composeId })
   })
   return createCompose.composeId
+}
+/**
+ * The lowest free port in the apps block, derived from what deployed composes already hold —
+ * freeing one is just deleting the app. A path-routed app gets one at install; its own port is
+ * its own origin, which is what keeps its browser storage apart from every other app's.
+ */
+const allocateAppPort = async (): Promise<number> => {
+  const projects = (await dokployFetch('/api/project.all')) as { environments?: { compose?: { composeId: string }[] }[] }[]
+  const used = new Set<number>()
+  for (const project of projects) {
+    for (const environment of project.environments ?? []) {
+      for (const summary of environment.compose ?? []) {
+        const compose = (await dokployFetch(`/api/compose.one?composeId=${summary.composeId}`)) as { env?: string }
+        const port = Number(parseServiceEnvVarsString(compose.env)[PRESET_ENV_KEYS.appPort])
+        if (port) used.add(port)
+      }
+    }
+  }
+  for (let port = RELAYKIT_APPS_PORT_START; port <= RELAYKIT_APPS_PORT_END; port++) {
+    if (!used.has(port)) return port
+  }
+  throw new Error(`Every app port (${RELAYKIT_APPS_PORT_START}–${RELAYKIT_APPS_PORT_END}) is in use — uninstall an app to free one.`)
+}
+
+/**
+ * Env for a path-routed app: the port allocated to this install and the traefik entrypoint its
+ * compose routes on. The compose must use the entrypoint variable — otherwise its router would
+ * land on the dashboard's own origin.
+ */
+const appPortEnv = async (
+  preset: { app?: PresetAppPayload; domainConfigKey?: string },
+  compose: string,
+): Promise<Record<string, string>> => {
+  if (!preset.app || preset.domainConfigKey) return {}
+  if (!compose.includes(PRESET_APP_ENTRYPOINT_VAR)) {
+    throw new Error(`This app is served on its own port, so its compose must route on ${PRESET_APP_ENTRYPOINT_VAR} (add it to the router's entrypoints label).`)
+  }
+  const port = await allocateAppPort()
+  return { [PRESET_ENV_KEYS.appPort]: String(port), [PRESET_ENV_KEYS.appEntrypoint]: `app${port}` }
 }
 
 /** Restart Traefik so it retries ACME for hosts in config but missing from acme.json. */
@@ -1093,8 +1135,13 @@ export const appRouter = router({
             environmentId: environment.environmentId,
             environmentName: environment.name,
             type: presetData.type ?? null,
+            /** embeddable app (release carried an app payload): not listed on the services page */
+            isApp: !!presetData.app,
+            contextKeys: presetData.app?.contextKeys ?? null,
+            grants: presetData.app?.grants ?? null,
             canEditConfig: getEditablePresetFields(presetData).length > 0,
-            whitelistedPubkeys: parseCsvList(envVars.WHITELISTED_PUBKEYS),
+            /** the port relaykit assigned this path-routed app (null for domain-registered apps and services) */
+            appPort: Number(envVars[PRESET_ENV_KEYS.appPort]) || null,
             whitelistedKinds: parseCsvList(envVars.WHITELISTED_KINDS),
             blacklistedKinds: parseCsvList(envVars.BLACKLISTED_KINDS),
             requireNip42: (envVars.REQUIRE_NIP42 || '').toLowerCase() === 'true',
@@ -1233,7 +1280,7 @@ export const appRouter = router({
       // For npanel the editable domain IS the public visitor host. Persist it into env so
       // a later config save doesn't recompute the router host back to the long NIP-5A host.
       // Domain reconciliation (delete old / add canonical) is handled by syncServiceDomains.
-      if (isNpanelType(presetData.type)) {
+      if (isNpanelType(presetData.type) && !presetData.app) {
         let envVars = parseServiceEnvVarsString(compose.env)
         envVars.NSITE_VISITOR_HOST = normalizeVisitorHost(input.newHost)
         if ((envVars.NSITE_PARENT_DOMAIN ?? '').trim()) envVars = applyNsiteHostnameToEnv(envVars)
@@ -1373,7 +1420,7 @@ export const appRouter = router({
         envVars[key] = coerceConfigValueToString(field, rawValue)
       }
 
-      if (isNpanelType(preset.type)) {
+      if (isNpanelType(preset.type) && !preset.app) {
         if ((envVars.NSITE_PARENT_DOMAIN ?? '').trim()) {
           envVars = applyNsiteHostnameToEnv(envVars)
         }
@@ -1644,7 +1691,8 @@ export const appRouter = router({
   getRelaykitVersion: protectedProcedure
     .query(async () => {
       const [version, imageRef] = await Promise.all([readRelaykitVersion(), getOwnImageRef()])
-      return { ...version, imageRef }
+      return { ...version, imageRef, appsPorts: { start: RELAYKIT_APPS_PORT_START, end: RELAYKIT_APPS_PORT_END } }
+
     }),
 
   checkRelaykitUpdate: protectedProcedure
@@ -1699,8 +1747,6 @@ export const appRouter = router({
       }
     }),
 
-
-
   deployService: protectedProcedure
     .input(z.object({
       config: z.record(z.string(), z.string()),
@@ -1727,7 +1773,7 @@ export const appRouter = router({
           [PRESET_ENV_KEYS.eventId]: resolvedPreset.source.eventId,
           [PRESET_ENV_KEYS.version]: resolvedPreset.source.version,
         }
-        if (isNpanelType(resolvedPreset.type)) {
+        if (isNpanelType(resolvedPreset.type) && !resolvedPreset.app) {
           if (!(configForDeploy.NSITE_PARENT_DOMAIN ?? '').trim()) {
             throw new Error('Site domain is required (the suffix after the site label, e.g. relayk.it).')
           }
@@ -1737,6 +1783,8 @@ export const appRouter = router({
             configForDeploy[NPANEL_NIP05_USERS_ENV_KEY] ?? '',
           )
         }
+        // A path-routed app (no domain of its own) gets a port of its own; its compose routes on it
+        configForDeploy = { ...configForDeploy, ...(await appPortEnv(resolvedPreset, resolvedPreset.files["docker-compose.yml"])) }
         const composeId = await createAndDeployCompose({
           appId: presetId,
           composeTemplate: resolvedPreset.files['docker-compose.yml'],
@@ -1889,10 +1937,17 @@ export const appRouter = router({
       newEnv[PRESET_ENV_KEYS.appId] = appId
       newEnv[PRESET_ENV_KEYS.eventId] = update.newEventId
       newEnv[PRESET_ENV_KEYS.version] = update.newVersion ?? ''
-      if (isNpanelType(resolved.type)) {
+      if (isNpanelType(resolved.type) && !resolved.app) {
         if ((newEnv.NSITE_PARENT_DOMAIN ?? '').trim()) newEnv = applyNsiteHostnameToEnv(newEnv)
         newEnv = finalizeNsiteRouterEnv(newEnv)
         newEnv[NPANEL_NIP05_USERS_ENV_KEY] = normalizeNpanelNip05UsersEnv(newEnv[NPANEL_NIP05_USERS_ENV_KEY] ?? '')
+      }
+      // A path-routed app keeps the port it was installed on (allocating only if the install
+      // predates one) — the env is rebuilt from scratch above, so it must be carried explicitly.
+      if (resolved.app && !resolved.domainConfigKey) {
+        const port = Number(envVars[PRESET_ENV_KEYS.appPort]) || await allocateAppPort()
+        newEnv[PRESET_ENV_KEYS.appPort] = String(port)
+        newEnv[PRESET_ENV_KEYS.appEntrypoint] = envVars[PRESET_ENV_KEYS.appEntrypoint] || `app${port}`
       }
 
       const composeFile = await renderComposeTemplateForUpdate(resolved.files['docker-compose.yml'], compose.composeFile)
@@ -1946,6 +2001,9 @@ export const appRouter = router({
       type: z.string().optional(),
       icon: z.string().optional(),
       serviceName: z.string().optional(),
+      domainConfigKey: z.string().optional(),
+      /** set when the draft is an embeddable app — the test deploy then gets a real app port */
+      app: z.object({ contextKeys: z.array(z.string()), grants: z.array(z.string()).optional() }).optional(),
       config: z.record(z.string(), z.string()).optional(),
       environmentId: z.string().optional(),
     }))
@@ -1960,8 +2018,10 @@ export const appRouter = router({
           internalPort: input.internalPort,
           icon: input.icon,
           requiredConfig: [],
+          ...(input.domainConfigKey ? { domainConfigKey: input.domainConfigKey } : {}),
+          ...(input.app ? { app: { contextKeys: input.app.contextKeys, ...(input.app.grants?.length ? { grants: input.app.grants.filter((g): g is EmbeddedAppGrant => (EMBEDDED_APP_GRANTS as readonly string[]).includes(g)) } : {}) } } : {}),
         }
-        const envVars: Record<string, string> = { ...(input.config ?? {}) }
+        const envVars: Record<string, string> = { ...(input.config ?? {}), ...(await appPortEnv(metadata, input.composeFile)) }
         envVars[PRESET_ENV_KEYS.customMeta] = JSON.stringify(metadata)
         const composeId = await createAndDeployCompose({
           appId: input.appId,

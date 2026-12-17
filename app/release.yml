@@ -64,7 +64,8 @@ services:
         type: volume
         volume: {}
   dokploy-traefik-prod:
-    command: --configFile=/etc/dokploy/traefik/traefik.yml
+    command: |
+      sh -c 'for p in $$(seq 24500 24563); do printf "  app%s:\n    address: \":%s\"\n" "$$p" "$$p"; done > /tmp/apps.yml; sed "/^entryPoints:/r /tmp/apps.yml" /etc/dokploy/traefik/traefik.yml > /tmp/traefik.yml; exec traefik --configFile=/tmp/traefik.yml'
     depends_on:
       dokploy:
         condition: service_started
@@ -83,6 +84,262 @@ services:
         protocol: tcp
         published: "443"
         target: 443
+      - mode: ingress
+        protocol: tcp
+        published: "24500"
+        target: 24500
+      - mode: ingress
+        protocol: tcp
+        published: "24501"
+        target: 24501
+      - mode: ingress
+        protocol: tcp
+        published: "24502"
+        target: 24502
+      - mode: ingress
+        protocol: tcp
+        published: "24503"
+        target: 24503
+      - mode: ingress
+        protocol: tcp
+        published: "24504"
+        target: 24504
+      - mode: ingress
+        protocol: tcp
+        published: "24505"
+        target: 24505
+      - mode: ingress
+        protocol: tcp
+        published: "24506"
+        target: 24506
+      - mode: ingress
+        protocol: tcp
+        published: "24507"
+        target: 24507
+      - mode: ingress
+        protocol: tcp
+        published: "24508"
+        target: 24508
+      - mode: ingress
+        protocol: tcp
+        published: "24509"
+        target: 24509
+      - mode: ingress
+        protocol: tcp
+        published: "24510"
+        target: 24510
+      - mode: ingress
+        protocol: tcp
+        published: "24511"
+        target: 24511
+      - mode: ingress
+        protocol: tcp
+        published: "24512"
+        target: 24512
+      - mode: ingress
+        protocol: tcp
+        published: "24513"
+        target: 24513
+      - mode: ingress
+        protocol: tcp
+        published: "24514"
+        target: 24514
+      - mode: ingress
+        protocol: tcp
+        published: "24515"
+        target: 24515
+      - mode: ingress
+        protocol: tcp
+        published: "24516"
+        target: 24516
+      - mode: ingress
+        protocol: tcp
+        published: "24517"
+        target: 24517
+      - mode: ingress
+        protocol: tcp
+        published: "24518"
+        target: 24518
+      - mode: ingress
+        protocol: tcp
+        published: "24519"
+        target: 24519
+      - mode: ingress
+        protocol: tcp
+        published: "24520"
+        target: 24520
+      - mode: ingress
+        protocol: tcp
+        published: "24521"
+        target: 24521
+      - mode: ingress
+        protocol: tcp
+        published: "24522"
+        target: 24522
+      - mode: ingress
+        protocol: tcp
+        published: "24523"
+        target: 24523
+      - mode: ingress
+        protocol: tcp
+        published: "24524"
+        target: 24524
+      - mode: ingress
+        protocol: tcp
+        published: "24525"
+        target: 24525
+      - mode: ingress
+        protocol: tcp
+        published: "24526"
+        target: 24526
+      - mode: ingress
+        protocol: tcp
+        published: "24527"
+        target: 24527
+      - mode: ingress
+        protocol: tcp
+        published: "24528"
+        target: 24528
+      - mode: ingress
+        protocol: tcp
+        published: "24529"
+        target: 24529
+      - mode: ingress
+        protocol: tcp
+        published: "24530"
+        target: 24530
+      - mode: ingress
+        protocol: tcp
+        published: "24531"
+        target: 24531
+      - mode: ingress
+        protocol: tcp
+        published: "24532"
+        target: 24532
+      - mode: ingress
+        protocol: tcp
+        published: "24533"
+        target: 24533
+      - mode: ingress
+        protocol: tcp
+        published: "24534"
+        target: 24534
+      - mode: ingress
+        protocol: tcp
+        published: "24535"
+        target: 24535
+      - mode: ingress
+        protocol: tcp
+        published: "24536"
+        target: 24536
+      - mode: ingress
+        protocol: tcp
+        published: "24537"
+        target: 24537
+      - mode: ingress
+        protocol: tcp
+        published: "24538"
+        target: 24538
+      - mode: ingress
+        protocol: tcp
+        published: "24539"
+        target: 24539
+      - mode: ingress
+        protocol: tcp
+        published: "24540"
+        target: 24540
+      - mode: ingress
+        protocol: tcp
+        published: "24541"
+        target: 24541
+      - mode: ingress
+        protocol: tcp
+        published: "24542"
+        target: 24542
+      - mode: ingress
+        protocol: tcp
+        published: "24543"
+        target: 24543
+      - mode: ingress
+        protocol: tcp
+        published: "24544"
+        target: 24544
+      - mode: ingress
+        protocol: tcp
+        published: "24545"
+        target: 24545
+      - mode: ingress
+        protocol: tcp
+        published: "24546"
+        target: 24546
+      - mode: ingress
+        protocol: tcp
+        published: "24547"
+        target: 24547
+      - mode: ingress
+        protocol: tcp
+        published: "24548"
+        target: 24548
+      - mode: ingress
+        protocol: tcp
+        published: "24549"
+        target: 24549
+      - mode: ingress
+        protocol: tcp
+        published: "24550"
+        target: 24550
+      - mode: ingress
+        protocol: tcp
+        published: "24551"
+        target: 24551
+      - mode: ingress
+        protocol: tcp
+        published: "24552"
+        target: 24552
+      - mode: ingress
+        protocol: tcp
+        published: "24553"
+        target: 24553
+      - mode: ingress
+        protocol: tcp
+        published: "24554"
+        target: 24554
+      - mode: ingress
+        protocol: tcp
+        published: "24555"
+        target: 24555
+      - mode: ingress
+        protocol: tcp
+        published: "24556"
+        target: 24556
+      - mode: ingress
+        protocol: tcp
+        published: "24557"
+        target: 24557
+      - mode: ingress
+        protocol: tcp
+        published: "24558"
+        target: 24558
+      - mode: ingress
+        protocol: tcp
+        published: "24559"
+        target: 24559
+      - mode: ingress
+        protocol: tcp
+        published: "24560"
+        target: 24560
+      - mode: ingress
+        protocol: tcp
+        published: "24561"
+        target: 24561
+      - mode: ingress
+        protocol: tcp
+        published: "24562"
+        target: 24562
+      - mode: ingress
+        protocol: tcp
+        published: "24563"
+        target: 24563
     profiles:
       - prod
     restart: unless-stopped
@@ -97,33 +354,6 @@ services:
         source: /var/run/docker.sock
         target: /var/run/docker.sock
         type: bind
-  hello-world:
-    image: ${HELLO_WORLD_IMAGE:-ghcr.io/samthomson/relaykit-hello-world:stable}
-    labels:
-      - traefik.enable=true
-      - traefik.http.routers.hello-world-secure.rule=Host(`${RELAYKIT_HOST}`) && PathPrefix(`/apps/hello-world`)
-      - traefik.http.routers.hello-world-secure.priority=200
-      - traefik.http.routers.hello-world-secure.entrypoints=websecure
-      - traefik.http.routers.hello-world-secure.tls.certresolver=letsencrypt
-      - traefik.http.routers.hello-world-secure.middlewares=hello-world-strip
-      - traefik.http.routers.hello-world-web.rule=Host(`${RELAYKIT_HOST}`) && PathPrefix(`/apps/hello-world`)
-      - traefik.http.routers.hello-world-web.priority=200
-      - traefik.http.routers.hello-world-web.entrypoints=web
-      - traefik.http.routers.hello-world-web.middlewares=relaykit-redirect
-      - traefik.http.middlewares.hello-world-strip.stripprefix.prefixes=/apps/hello-world
-      - traefik.http.services.hello-world.loadbalancer.server.port=3100
-    networks:
-      default: null
-      dokploy-network: null
-      relaykit-network: null
-    profiles:
-      - prod
-    restart: unless-stopped
-    volumes:
-      - source: hello_world_data
-        target: /data
-        type: volume
-        volume: {}
   relaykit-prod:
     command:
       - sh
@@ -174,6 +404,5 @@ services:
         type: bind
 volumes:
   dokploy_data: {}
-  hello_world_data: {}
   postgres_data: {}
   relaykit_data: {}
