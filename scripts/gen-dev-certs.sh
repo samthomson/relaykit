@@ -61,3 +61,12 @@ for f in "${DOMAINS[0]}"+*.pem; do
   [[ "$f" == *-key.pem ]] && mv "$f" key.pem || mv "$f" cert.pem
 done
 echo "Certificates written to $OUT_DIR (cert.pem, key.pem)"
+
+# The dev traefik mounts this dir over dokploy's certificate dir, so installed apps answer on
+# https://localhost:<port> with this cert as traefik's default (docker-compose.yml).
+cat > "$OUT_DIR/tls.yml" << EOF
+tls:
+  certificates:
+    - certFile: /etc/dokploy/traefik/dynamic/certificates/cert.pem
+      keyFile: /etc/dokploy/traefik/dynamic/certificates/key.pem
+EOF

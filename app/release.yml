@@ -72,8 +72,11 @@ services:
         for p in $$(seq 24500 24563); do
           printf '  app%s:\n    address: ":%s"\n' "$$p" "$$p"
         done > /tmp/apps.yml
-        # 2. splice them under entryPoints: in a copy of dokploy's traefik.yml
-        sed '/^entryPoints:/r /tmp/apps.yml' /etc/dokploy/traefik/traefik.yml > /tmp/traefik.yml
+        # 2. a working copy of dokploy's traefik.yml with them spliced under entryPoints
+        #    (minus the swarm provider where TRAEFIK_NO_SWARM is set)
+        cp /etc/dokploy/traefik/traefik.yml /tmp/traefik.yml
+        if [ -n "$$TRAEFIK_NO_SWARM" ]; then sed -i '/swarm:/,/watch: true/d' /tmp/traefik.yml; fi
+        sed -i '/^entryPoints:/r /tmp/apps.yml' /tmp/traefik.yml
         # 3. run traefik on the copy
         exec traefik --configFile=/tmp/traefik.yml
     depends_on:

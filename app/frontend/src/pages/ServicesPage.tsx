@@ -1147,6 +1147,8 @@ export const ServiceList = () => {
         serviceType: service.type ?? null,
         contextKeys: service.contextKeys ?? [],
         grants: parseGrants(service.grants),
+        version: service.presetSource?.version ?? null,
+        publisherNpub: service.presetSource?.publisherNpub,
         ...(service.domains?.[0]?.host
           ? { origin: `https://${service.domains[0].host}` }
           : { basePath: `/apps/${service.presetId}`, ...(service.appPort ? { origin: appsOrigin(service.appPort) } : {}) }),
@@ -1992,12 +1994,13 @@ export const DeployModal = ({
   deployResult: any;
   onSubmit: (payload: { environmentId: string; config: Record<string, string> }) => void | Promise<void>;
   onClose: () => void;
-  environments: { environmentId: string; label: string }[];
-  initialEnvironmentId: string;
+  /** omitted when the deploy has no environment to choose (apps always land in relaykit's apps project) */
+  environments?: { environmentId: string; label: string }[];
+  initialEnvironmentId?: string;
   ownerPubkeyHex: string | null;
   instanceHost: string | null;
 }) => {
-  const byGroup = environments.reduce<Record<string, { environmentId: string; label: string }[]>>((acc, env) => {
+  const byGroup = (environments ?? []).reduce<Record<string, { environmentId: string; label: string }[]>>((acc, env) => {
     const [groupName, envName] = env.label.includes(' → ') ? env.label.split(' → ') : [env.label, ''];
     if (!acc[groupName]) acc[groupName] = [];
     acc[groupName].push({ environmentId: env.environmentId, label: envName || env.label });
@@ -2010,7 +2013,7 @@ export const DeployModal = ({
     validateInputOnChange: true,
     validate: (values: Record<string, string>) => {
       const errors: Record<string, string> = {};
-      if (!(values.environmentId || '').trim()) {
+      if (environments && !(values.environmentId || '').trim()) {
         errors.environmentId = 'Environment is required';
       }
       if (!isNsite) {
@@ -2113,17 +2116,19 @@ export const DeployModal = ({
           })}
         >
           <Stack gap="md">
-            <Select
-              label="Deploy into"
-              placeholder="Select environment…"
-              value={form.values.environmentId || null}
-              onChange={(v) => form.setFieldValue('environmentId', v || '')}
-              error={form.errors.environmentId}
-              required
-              data={groupNames.flatMap((groupName) => [
-                { group: groupName, items: byGroup[groupName].map((env) => ({ value: env.environmentId, label: env.label })) }
-              ])}
-            />
+            {environments && (
+              <Select
+                label="Deploy into"
+                placeholder="Select environment…"
+                value={form.values.environmentId || null}
+                onChange={(v) => form.setFieldValue('environmentId', v || '')}
+                error={form.errors.environmentId}
+                required
+                data={groupNames.flatMap((groupName) => [
+                  { group: groupName, items: byGroup[groupName].map((env) => ({ value: env.environmentId, label: env.label })) }
+                ])}
+              />
+            )}
             {isNsite ? (
               <NsiteDeployFields
                 preset={preset}

@@ -1,6 +1,35 @@
 import { SimplePool } from 'nostr-tools/pool';
 import { PRESET_RELEASE_KIND } from '../../../shared/preset-events';
 
+export type RelayRejection = { relay: string; reason: string };
+
+/** Publish to each relay and keep what every rejecting relay said. */
+export const publishToRelays = async (
+  pool: SimplePool,
+  relays: string[],
+  event: { id: string; kind: number; pubkey: string; created_at: number; tags: string[][]; content: string; sig: string },
+): Promise<{ accepted: number; rejections: RelayRejection[] }> => {
+  const verdicts = await Promise.all(
+    relays.map(async (url) => {
+      const relay = await pool.ensureRelay(url);
+      if (!relay) return { relay: url, reason: 'connection failed' };
+      try {
+        await relay.publish(event);
+        return null;
+      } catch (e) {
+        return { relay: url, reason: e instanceof Error ? e.message : String(e) };
+      }
+    }),
+  );
+  return {
+    accepted: verdicts.filter((v) => v === null).length,
+    rejections: verdicts.filter((v): v is RelayRejection => v !== null),
+  };
+};
+
+export const describeRejections = (rejections: RelayRejection[]): string =>
+  rejections.map((r) => `${r.relay}: ${r.reason}`).join('; ');
+
 /** A release coordinate (kind 30063, d = appId@version) may only ever hold one event:
  * publishing it again would replace it. Versions are one-offs — refuse before signing. */
 export const releaseCoordinateTaken = async (

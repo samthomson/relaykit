@@ -49,10 +49,8 @@ export const AppsPage = () => {
   const { npub } = useAuth();
   const [apps, setApps] = useState<CatalogEntry[]>([]);
   const [catalogError, setCatalogError] = useState<string | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [instanceHost, setInstanceHost] = useState<string | null>(null);
-  const [environments, setEnvironments] = useState<{ environmentId: string; label: string }[]>([]);
   const [launch, setLaunch] = useState<{ app: LaunchableApp } | null>(null);
   const [installing, setInstalling] = useState<CatalogEntry | null>(null);
   const [installConfig, setInstallConfig] = useState<Record<string, string>>({});
@@ -69,29 +67,16 @@ export const AppsPage = () => {
   useEffect(() => {
     let alive = true;
     const load = async () => {
-      const [catalog, projects] = await Promise.all([
-        trpc.presetCatalog.query().catch((e: unknown) => {
-          if (alive) setCatalogError(errorMessage(e));
-          return null;
-        }),
-        trpc.listProjects.query().catch((e: unknown) => {
-          if (alive) setLoadError(errorMessage(e));
-          return null;
-        }),
-      ]);
+      // straight from the relays: a freshly published app must show up, not after the catalog cache expires
+      const catalog = await trpc.presetCatalog.query({ refresh: true }).catch((e: unknown) => {
+        if (alive) setCatalogError(errorMessage(e));
+        return null;
+      });
       if (!alive) return;
       if (catalog) {
         setCatalogError(null);
         setApps(catalog.presets.filter((p) => p.app));
         setInstanceHost(catalog.instanceHost);
-      }
-      if (projects) {
-        setLoadError(null);
-        setEnvironments(
-          projects.flatMap((p) =>
-            ((p.environments ?? []) as { environmentId: string; name: string }[]).map((e) => ({ environmentId: e.environmentId, label: `${p.name ?? ''} → ${e.name}` })),
-          ),
-        );
       }
       setLoaded(true);
     };
@@ -165,35 +150,25 @@ export const AppsPage = () => {
         // an installed app runs the code of its installed release, so its own grants apply —
         // the catalog's latest only stands in for the dev-server launch
         ...(installed
-          ? { contextKeys: installed.contextKeys, grants: installed.grants, origin: installed.origin ?? undefined, basePath: installed.basePath }
+          ? {
+              contextKeys: installed.contextKeys,
+              grants: installed.grants,
+              origin: installed.origin ?? undefined,
+              basePath: installed.basePath,
+              version: installed.version,
+              publisherNpub: entry.publisherNpub,
+            }
           : { contextKeys: entry.app?.contextKeys ?? [], grants: parseGrants(entry.app?.grants) }),
       },
     });
   };
 
-  const startInstall = (entry: CatalogEntry) => {
-    setInstallError(null);
-    setInstallingBusy(false);
-    setInstallConfig(
-      Object.fromEntries(
-        (entry.requiredConfig ?? [])
-          .filter((f) => f.default !== undefined && f.default !== null && String(f.default).length > 0)
-          .map((f) => [f.id, String(f.default)]),
-      ),
-    );
-    setInstalling(entry);
-  };
-
-  const handleInstall = async (payload: { environmentId: string; config: Record<string, string> }) => {
-    if (!installing) return;
+  const install = async (entry: CatalogEntry, config: Record<string, string>) => {
     setInstallingBusy(true);
     setInstallError(null);
     try {
-      await trpc.deployService.mutate({
-        source: installing.source,
-        config: payload.config,
-        environmentId: payload.environmentId || undefined,
-      });
+      // no environment: the backend puts apps in relaykit's own apps project
+      await trpc.deployService.mutate({ source: entry.source, config });
       toast.success('app deployment started!');
       setInstalling(null);
       triggerRefresh();
@@ -204,6 +179,26 @@ export const AppsPage = () => {
     } finally {
       setInstallingBusy(false);
     }
+  };
+
+  const startInstall = (entry: CatalogEntry) => {
+    setInstallError(null);
+    const config = Object.fromEntries(
+      (entry.requiredConfig ?? [])
+        .filter((f) => f.default !== undefined && f.default !== null && String(f.default).length > 0)
+        .map((f) => [f.id, String(f.default)]),
+    );
+    // nothing to fill in → no modal, straight to install
+    if (!(entry.requiredConfig ?? []).some((f) => !f.hideOnDeploy)) {
+      void install(entry, config);
+      return;
+    }
+    setInstallConfig(config);
+    setInstalling(entry);
+  };
+
+  const handleInstall = async (payload: { environmentId: string; config: Record<string, string> }) => {
+    if (installing) await install(installing, payload.config);
   };
 
   const handleUninstall = async () => {
@@ -283,8 +278,6 @@ export const AppsPage = () => {
           deployResult={installError ? { error: installError } : null}
           onSubmit={handleInstall}
           onClose={() => setInstalling(null)}
-          environments={environments}
-          initialEnvironmentId=""
           ownerPubkeyHex={npub}
           instanceHost={instanceHost}
         />
@@ -329,9 +322,6 @@ export const AppsPage = () => {
 
       {catalogError && (
         <Text size="sm" c="red">catalog unavailable: {catalogError}</Text>
-      )}
-      {loadError && (
-        <Text size="sm" c="red">could not load projects: {loadError}</Text>
       )}
       {loaded && apps.length === 0 && !catalogError && (
         <Text size="sm" c="dimmed">no apps in the catalog yet.</Text>
@@ -389,7 +379,7 @@ export const AppsPage = () => {
                     </>
                   ) : (
                     <>
-                      <Button variant="light" color="relaykit" onClick={() => startInstall(entry)}>
+                      <Button variant="light" color="relaykit" loading={installingBusy && !installing} onClick={() => startInstall(entry)}>
                         install
                       </Button>
                       {appDevOrigin(entry.id) && (

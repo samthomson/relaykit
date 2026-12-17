@@ -1,12 +1,13 @@
 import { RubixLoader, RubixLoaderColor } from '@samthomson/rubix-loader'
 import { ActionIcon, Anchor, Box, Divider, Group, Modal, Text } from '@mantine/core'
-import { IconChevronRight, IconExternalLink, IconX } from '@tabler/icons-react'
+import { IconChevronRight, IconExternalLink, IconInfoCircle, IconX } from '@tabler/icons-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { serviceTypeToRubixLoaderColor } from '../lib/serviceTypeColor'
 import { decryptWithExtension, signNostrEvent, getNostrPublicKey } from '../lib/nostr'
 import { EMBEDDED_BRIDGE, NIP98_KIND } from '../../../shared/embeddedBridge'
 import { isRecord, isStringRows } from '../../../shared/guards'
 import { buildAppSrc, type LaunchableApp, type SignPolicy } from './registry'
+import { AppDetailsModal } from '../components/AppDetailsModal'
 import { bud11SignPolicy } from './bud11'
 
 type Props = {
@@ -74,6 +75,7 @@ export const EmbeddedAppModal = ({ app, context, presetId, onClose }: Props) => 
   const src = buildAppSrc(app, context)
   const [loaded, setLoaded] = useState(false)
   const iframeRef = useRef<HTMLIFrameElement>(null)
+  const [detailsOpen, setDetailsOpen] = useState(false)
   const color = useMemo(
     () => serviceTypeToRubixLoaderColor(app.serviceType ?? null, presetId),
     [app.serviceType, presetId],
@@ -162,12 +164,21 @@ export const EmbeddedAppModal = ({ app, context, presetId, onClose }: Props) => 
                 minWidth: 0,
               }}
             >
-              <Text size="sm" ff="monospace" fw={700} c="text" truncate>
-                {app.label}
-              </Text>
+              <Group gap={6} wrap="nowrap">
+                <Text size="sm" ff="monospace" fw={700} c="text" truncate style={{ minWidth: 0 }}>
+                  {app.label}
+                </Text>
+                {app.version && (
+                  <Text size="sm" ff="monospace" c="dimmed" style={{ flexShrink: 0 }}>v{app.version}</Text>
+                )}
+              </Group>
             </Box>
           </Group>
           <Group gap={4} wrap="nowrap">
+            {/* About this app: version, address, what it may ask of relaykit. */}
+            <ActionIcon variant="subtle" color="gray" size="lg" onClick={() => setDetailsOpen(true)} aria-label="about this app" radius={0}>
+              <IconInfoCircle size={18} />
+            </ActionIcon>
             {/* The app in its own tab: a full page on the app's origin, with the user's extension. */}
             <Anchor href={src} target="_blank" rel="noreferrer">
               <ActionIcon variant="subtle" color="gray" size="lg" aria-label="open in new tab" radius={0}>
@@ -221,6 +232,7 @@ export const EmbeddedAppModal = ({ app, context, presetId, onClose }: Props) => 
           }}
         />
       </Box>
+      <AppDetailsModal app={app} opened={detailsOpen} onClose={() => setDetailsOpen(false)} />
     </Modal>
   )
 }

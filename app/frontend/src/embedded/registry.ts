@@ -15,6 +15,9 @@ export type LaunchableApp = {
   /** context keys the app's release declared; relaykit fills them from its own knowledge */
   contextKeys: string[]
   grants: EmbeddedAppGrant[]
+  /** the installed release's version; absent when this is only a dev-server launch */
+  version?: string | null
+  publisherNpub?: string
   /**
    * Where the installed app is served from: `https://<domain>` when the app's compose registered
    * a domain (notif-hub), or the apps origin (see `appsOrigin`) for path-routed apps
@@ -25,16 +28,17 @@ export type LaunchableApp = {
 }
 
 /**
- * Path-routed apps live on a second port of the instance host — same certificate, but a
- * different origin from the dashboard, so the browser itself keeps an app away from the
- * dashboard's storage and session. Nothing an app has to cooperate with.
+ * An installed app lives on its own port of the instance host (dev included: https://localhost),
+ * always https — a different origin from the dashboard, so the browser itself keeps an app away
+ * from the dashboard's storage and session. Nothing an app has to cooperate with.
  */
-export const appsOrigin = (port: number): string => `${window.location.protocol}//${window.location.hostname}:${port}`
+export const appsOrigin = (port: number): string => `https://${window.location.hostname}:${port}`
 
 /**
- * Apps being developed in this repo run their own vite dev server; in dev those win over the
- * deployed origin so you iterate locally against real relaykit context. 2517x mirrors vite's
- * 517x defaults but sits far from the ports other dev servers on the machine take.
+ * An app being worked on in this repo runs its own vite dev server. That is the only thing an
+ * installed app never uses: "open dev server" starts it, so you iterate locally against real
+ * relaykit context before publishing. 2517x mirrors vite's 517x defaults but sits far from the
+ * ports other dev servers on the machine take.
  */
 const DEV_APP_PORTS: Record<string, number> = {
   'relay-explorer': 25174,
@@ -53,11 +57,16 @@ export const appDevOrigin = (appId: string): string | null => {
 }
 
 /**
- * Launch URL for an app: its deployed origin (or dev server), with the query string built from
- * exactly the context keys its release declared — the app only ever receives what it asked for.
+ * Launch URL for an app: where it is installed (its own port), or its dev server when it is only
+ * being worked on — with the query string built from exactly the context keys its release
+ * declared, so the app only ever receives what it asked for.
  */
+/** Where an app lives: its installed address (its own port), or its dev server when it is only being worked on. */
+export const appAddress = (app: LaunchableApp): string =>
+  app.origin ? `${app.origin.replace(/\/$/, '')}${app.basePath ?? ''}` : `${appDevOrigin(app.id)}`
+
 export const buildAppSrc = (app: LaunchableApp, ctx: Record<string, string | undefined>): string => {
-  const base = appDevOrigin(app.id) ?? `${(app.origin ?? '').replace(/\/$/, '')}${app.basePath ?? ''}`
+  const base = appAddress(app)
   const params: Record<string, string | undefined> = { embedded: '1' }
   for (const key of app.contextKeys) params[key] = ctx[key]
   const pairs = Object.entries(params).filter(([, v]) => v != null && v !== '').map(([k, v]) => `${k}=${encodeURIComponent(v as string)}`)

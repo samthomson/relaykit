@@ -4,7 +4,7 @@ import { SimplePool } from 'nostr-tools/pool';
 import { toast } from 'sonner';
 import { RubixLoader, RubixLoaderColor } from '@samthomson/rubix-loader';
 import { trpc } from '../trpc';
-import { checkNostrExtension, getNostrPublicKey, releaseCoordinateTaken, signNostrEvent } from '../lib/nostr';
+import { checkNostrExtension, describeRejections, getNostrPublicKey, publishToRelays, releaseCoordinateTaken, signNostrEvent, type RelayRejection } from '../lib/nostr';
 import {
   buildAppTemplate,
   buildReleaseTemplate,
@@ -56,7 +56,7 @@ networks:
 
 type AppDefinition = {
   id: string;
-  meta: PresetAppMeta & { emoji: string };
+  meta: PresetAppMeta;
   app: PresetAppPayload;
   /** first version to try; bumps while the coordinate is taken */
   version: string;
@@ -74,7 +74,6 @@ const DEFINITIONS: AppDefinition[] = [
       name: 'relay explorer',
       summary: 'inspect live nostr relay events',
       description: 'Connects to any nostr relay and shows the event stream live — filter by kind, author or id, inspect raw JSON, decrypt your own DMs.',
-      emoji: '📡',
       type: 'relay',
       repository: REPOSITORY,
       isApp: true,
@@ -90,7 +89,6 @@ const DEFINITIONS: AppDefinition[] = [
       name: 'blossom explorer',
       summary: 'browse and verify blossom blobs',
       description: 'Every file on the blossom servers you run here, plus verification of any blob by hash or link — preview, upload, delete.',
-      emoji: '🌸',
       type: 'blossom',
       repository: REPOSITORY,
       isApp: true,
@@ -106,7 +104,6 @@ const DEFINITIONS: AppDefinition[] = [
       name: 'nPanel',
       summary: 'inspect and debug nsite data',
       description: 'Walk a site\'s events as the nsite gateway sees them — manifests, paths, relays and owners.',
-      emoji: '🧭',
       type: 'npanel',
       repository: REPOSITORY,
       isApp: true,
@@ -122,7 +119,6 @@ const DEFINITIONS: AppDefinition[] = [
       name: 'grasp explorer',
       summary: 'browse git repos hosted on a grasp server',
       description: 'List the repositories a grasp server serves and browse their refs and files.',
-      emoji: '🪴',
       type: 'tools',
       repository: REPOSITORY,
       isApp: true,
@@ -136,9 +132,8 @@ const DEFINITIONS: AppDefinition[] = [
     id: 'hello-world',
     meta: {
       name: 'hello world',
-      summary: 'scheduled nostr posting',
-      description: 'Compose posts now, publish later — a scheduler with its own data volume. Log in with a secret key or a remote signer (bunker).',
-      emoji: '👋',
+      summary: 'the smallest relaykit app',
+      description: 'A minimal sample: shows the context relaykit hands an app. The starting point for building your own.',
       type: 'tools',
       repository: REPOSITORY,
       isApp: true,
@@ -191,7 +186,6 @@ networks:
       name: 'pulse',
       summary: 'push notifications for your nostr',
       description: 'A notification hub with rules, device registration and a self-hosted ntfy push channel.',
-      emoji: '🔔',
       type: 'tools',
       repository: REPOSITORY,
       isApp: true,
@@ -282,21 +276,24 @@ export const MigrateAppsPage = () => {
       const listing = await signNostrEvent({ kind: listingTemplate.kind, created_at: Math.floor(Date.now() / 1000), tags: listingTemplate.tags, content: listingTemplate.content });
 
       const pool = new SimplePool();
-      let okRelease: string[] = [];
-      let okListing: string[] = [];
+      let releaseResult = { accepted: 0, rejections: [] as RelayRejection[] };
+      let listingResult = { accepted: 0, rejections: [] as RelayRejection[] };
       try {
-        okRelease = await Promise.all(pool.publish(catalogRelays, release));
-        okListing = await Promise.all(pool.publish(catalogRelays, listing));
+        releaseResult = await publishToRelays(pool, catalogRelays, release);
+        listingResult = await publishToRelays(pool, catalogRelays, listing);
       } finally {
         pool.close(catalogRelays);
       }
-      const tookRelease = okRelease.filter(Boolean).length;
-      const tookListing = okListing.filter(Boolean).length;
       // the catalog is listing-driven: without a listing nowhere one can install the app
-      if (tookListing === 0) throw new Error(`no relay accepted the listing (release: ${tookRelease}/${catalogRelays.length})`);
+      if (listingResult.accepted === 0)
+        throw new Error(
+          `no relay accepted the listing (release ${releaseResult.accepted}/${catalogRelays.length}): ${describeRejections(listingResult.rejections)}`,
+        );
       setStatus((s) => ({ ...s, [def.id]: 'published' }));
       setErrors((e) => ({ ...e, [def.id]: '' }));
-      toast.success(`${def.id}@${version} published — release ${tookRelease}/${catalogRelays.length} relays, listing ${tookListing}/${catalogRelays.length}`);
+      toast.success(
+        `${def.id}@${version} published — release ${releaseResult.accepted}/${catalogRelays.length} relays, listing ${listingResult.accepted}/${catalogRelays.length}`,
+      );
     } catch (e: unknown) {
       const message = e instanceof Error ? e.message : String(e);
       setStatus((s) => ({ ...s, [def.id]: 'error' }));
@@ -364,7 +361,6 @@ export const MigrateAppsPage = () => {
             <Stack gap="xs">
               <Group justify="space-between" wrap="nowrap">
                 <Group gap="xs" wrap="nowrap">
-                  <Text size="lg" style={{ lineHeight: 1 }}>{def.meta.emoji}</Text>
                   <Text ff="monospace" fw={700}>{def.id}</Text>
                   <Badge variant="light" color="relaykit" size="xs">v{targetVersion(def)}</Badge>
                   <Badge variant="light" color="gray" size="xs">{def.meta.type}</Badge>

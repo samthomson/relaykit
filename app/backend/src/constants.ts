@@ -3,6 +3,7 @@ export { SERVICE_TYPE, type ServiceType } from '../../shared/serviceType'
 
 export const DOKPLOY_URL = 'http://dokploy:3000'
 export const DEFAULT_PROJECT_NAME = 'relaykit.ungrouped'
+export const APPS_PROJECT_NAME = 'relaykit.apps'
 export const VERSION_FILE_PATH = '/app/version.json'
 export const CHANGELOG_PATH = '/app/CHANGELOG.md'
 /** Update channels: moving image tags. master builds move beta; vX.Y.Z releases move stable. */

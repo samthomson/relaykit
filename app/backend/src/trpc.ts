@@ -13,6 +13,7 @@ import { dokployFetch, evictComposeAppNames, getComposeAppNameMap, hasComposeApp
 import {
   DOKPLOY_URL,
   DEFAULT_PROJECT_NAME,
+  APPS_PROJECT_NAME,
   SERVER_INSIGHTS,
   SERVICE_INSIGHTS,
   COMPOSE_PROJECT_LABEL,
@@ -160,14 +161,21 @@ const getPresetMetadata = async (
   throw new Error(`No preset found for "${presetId}" — not in the catalog`)
 }
 
-const ensureADefaultProjectExistsForServices = async (): Promise<{ projectId: string; environmentId: string }> => {
+/** Where relaykit puts a deploy whose environment was not chosen; each project is created on first use. */
+const HOME_PROJECTS = {
+  services: { name: DEFAULT_PROJECT_NAME, description: 'Ungrouped services deployed via RelayKit' },
+  apps: { name: APPS_PROJECT_NAME, description: 'Apps installed via RelayKit' },
+} as const
+
+const ensureProjectExists = async (kind: keyof typeof HOME_PROJECTS): Promise<{ projectId: string; environmentId: string }> => {
+  const { name, description } = HOME_PROJECTS[kind]
   const projects = await dokployFetch('/api/project.all')
   
   if (!Array.isArray(projects)) {
     throw new Error(`Expected array from project.all, got: ${typeof projects}`)
   }
   
-  let project = projects.find((p: { name: string }) => p.name === DEFAULT_PROJECT_NAME)
+  let project = projects.find((p: { name: string }) => p.name === name)
   if (project) {
     const envId = project.environments?.[0]?.environmentId
     if (!envId) throw new Error(`No environment in project ${project.projectId}`)
@@ -177,7 +185,7 @@ const ensureADefaultProjectExistsForServices = async (): Promise<{ projectId: st
   // project.create answers { project, environment } (see createProject below)
   const created = await dokployFetch('/api/project.create', {
     method: 'POST',
-    body: JSON.stringify({ name: DEFAULT_PROJECT_NAME, description: 'Ungrouped services deployed via RelayKit' }),
+    body: JSON.stringify({ name, description }),
   })
 
   const projectId = created.project?.projectId
@@ -196,7 +204,7 @@ const createAndDeployCompose = async (opts: {
   environmentId?: string
   presetData: PresetMetadata
 }): Promise<string> => {
-  const environmentId = opts.environmentId ?? (await ensureADefaultProjectExistsForServices()).environmentId
+  const environmentId = opts.environmentId ?? (await ensureProjectExists(opts.presetData.app ? 'apps' : 'services')).environmentId
   const envString = stringifyEnvVars(opts.envVars)
   const uniqueSuffix = Date.now()
   const composeFile = opts.composeTemplate.replace(/\{\{DEPLOY_SUFFIX\}\}/g, String(uniqueSuffix))

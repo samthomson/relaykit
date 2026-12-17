@@ -1,6 +1,27 @@
 # Usage:
 # Dev:  docker compose --profile dev up -d
 # Prod: docker compose --profile prod up -d
+
+x-traefik:
+  # traefik start, shared by the dev and prod services below.
+  # traefik only listens on entrypoints named in its static config, and dokploy owns and rewrites
+  # that file — so every start runs it on a copy with one entrypoint per app port added.
+  command: &traefik-command
+    - sh
+    - -c
+    - |
+      # 1. one entrypoint per app port: app24500, app24501, … (apps route on theirs by label)
+      for p in $$(seq 24500 24563); do
+        printf '  app%s:\n    address: ":%s"\n' "$$p" "$$p"
+      done > /tmp/apps.yml
+      # 2. a working copy of dokploy's traefik.yml with them spliced under entryPoints
+      #    (minus the swarm provider where TRAEFIK_NO_SWARM is set)
+      cp /etc/dokploy/traefik/traefik.yml /tmp/traefik.yml
+      if [ -n "$$TRAEFIK_NO_SWARM" ]; then sed -i '/swarm:/,/watch: true/d' /tmp/traefik.yml; fi
+      sed -i '/^entryPoints:/r /tmp/apps.yml' /tmp/traefik.yml
+      # 3. run traefik on the copy
+      exec traefik --configFile=/tmp/traefik.yml
+
 services:
   # Common services (always included)
   dokploy-postgres:
@@ -44,11 +65,20 @@ services:
     profiles: ["dev"]
     image: traefik:v3.7.16
     restart: unless-stopped
+    # caddy owns 80/443 in dev; app ports are reached directly, as in prod
+    ports:
+      - "24500-24563:24500-24563"
+    environment:
+      - TRAEFIK_LOG_LEVEL=WARN
+      # a dev machine is no swarm manager; traefik would log that on every poll
+      - TRAEFIK_NO_SWARM=1
     volumes:
       - dokploy_data:/etc/dokploy:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
-    entrypoint: ["/bin/sh", "-c", "cp /etc/dokploy/traefik/traefik.yml /tmp/traefik.yml && sed -i '/swarm:/,/watch: true/{d;}' /tmp/traefik.yml && traefik --configFile=/tmp/traefik.yml --log.level=WARN"]
-    command: []
+      # installed apps answer on https://localhost:<port>, signed with the local dev cert: the dev
+      # certs stand in for dokploy's certificate dir (gen-dev-certs.sh writes the tls.yml there)
+      - ./dev-certs:/etc/dokploy/traefik/dynamic/certificates:ro
+    command: *traefik-command
     depends_on:
       - dokploy
     networks:
@@ -68,20 +98,7 @@ services:
     volumes:
       - dokploy_data:/etc/dokploy
       - /var/run/docker.sock:/var/run/docker.sock:ro
-    # traefik only listens on entrypoints named in its static config, which dokploy owns and
-    # rewrites — so every start makes a copy with one entrypoint per app port, and runs on that.
-    command:
-      - sh
-      - -c
-      - |
-        # 1. one entrypoint per app port: app24500, app24501, … (apps route on theirs by label)
-        for p in $$(seq 24500 24563); do
-          printf '  app%s:\n    address: ":%s"\n' "$$p" "$$p"
-        done > /tmp/apps.yml
-        # 2. splice them under entryPoints: in a copy of dokploy's traefik.yml
-        sed '/^entryPoints:/r /tmp/apps.yml' /etc/dokploy/traefik/traefik.yml > /tmp/traefik.yml
-        # 3. run traefik on the copy
-        exec traefik --configFile=/tmp/traefik.yml
+    command: *traefik-command
     depends_on:
       - dokploy
     networks:

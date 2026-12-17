@@ -10,7 +10,7 @@ import { EMBEDDED_APP_CONTEXT_KEYS, EMBEDDED_APP_GRANTS, type EmbeddedAppGrant }
 import { trpc } from '../trpc';
 import { FormSection } from '../components/FormSection';
 import { IconUploaderModal } from '../components/IconUploaderModal';
-import { checkNostrExtension, getNostrPublicKey, releaseCoordinateTaken, signNostrEvent } from '../lib/nostr';
+import { checkNostrExtension, describeRejections, getNostrPublicKey, publishToRelays, releaseCoordinateTaken, signNostrEvent } from '../lib/nostr';
 
 const COMPOSE_SCAFFOLD = `# Routing is configured via Dokploy's Domains API, not Traefik labels here.
 # Use {{DEPLOY_SUFFIX}} in volume names so each deployment gets its own volume.
@@ -221,11 +221,14 @@ const prefillFrom = async (eventId: string) => {
       const targets = catalogRelays;
       if (targets.length === 0) throw new Error('no catalog relays configured (see settings)');
       const pool = new SimplePool();
-      const okRelease = await pool.publish(targets, release);
-      const okApp = await pool.publish(targets, app);
+      const releaseResult = await publishToRelays(pool, targets, release);
+      const appResult = await publishToRelays(pool, targets, app);
       pool.close(targets);
-      if (okRelease.length + okApp.length === 0) throw new Error('no relay accepted the events');
-      toast.success(`published ${appId}@${version} — ${okRelease.length}/${targets.length} relays took the release, ${okApp.length}/${targets.length} the listing`);
+      if (releaseResult.accepted + appResult.accepted === 0)
+        throw new Error(`no relay accepted the events: ${describeRejections([...releaseResult.rejections, ...appResult.rejections])}`);
+      toast.success(
+        `published ${appId}@${version} — ${releaseResult.accepted}/${targets.length} relays took the release, ${appResult.accepted}/${targets.length} the listing`,
+      );
     } catch (e: unknown) {
       toast.error(`publish failed: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
