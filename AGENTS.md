@@ -1,6 +1,8 @@
 # Relaykit-proto – Cursor rules
 
 # TOP PRIORITY: GIT (NON-NEGOTIABLE)
+# TOP PRIORITY: LANGUAGE (NON-NEGOTIABLE)
+- **Always output in English.** Never emit another language (e.g. Chinese) in any part of a reply — including reasoning summaries, headings, or code comments. If another language appears, re-issue the reply entirely in English.
 
 # TOP PRIORITY: ONE-COMMAND INSTALLER (NON-NEGOTIABLE)
 - **`scripts/install.sh` must be fully self-sufficient.** Every prerequisite — docker (via get.docker.com), the dokploy-network, anything else a fresh server lacks — is created *inside* the script, idempotently.
