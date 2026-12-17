@@ -63,20 +63,16 @@ services:
     ports:
       - "80:80"
       - "443:443"
-      # one port per installed app — its own origin, so the browser keeps each app's storage
-      # apart from the dashboard's and from other apps'. traefik listens on the whole block from
-      # the start; assigning a port to an app is only a routing label.
+      # one per app: its own origin keeps browser storage apart
       - "24500-24563:24500-24563"
     volumes:
       - dokploy_data:/etc/dokploy
       - /var/run/docker.sock:/var/run/docker.sock:ro
-    # one entrypoint per port in the block, named app<port>; apps route on theirs with a label.
-    # traefik reads its static config from ONE source and a config file wins over CLI flags, so
-    # the app entrypoints are spliced into a copy of dokploy's traefik.yml on every start.
+    # traefik listens only on entrypoints defined in its static config, which dokploy owns:
+    # add app<port> to a copy of it on every start.
     command: >
-      sh -c 'for p in $$(seq 24500 24563); do printf "  app%s:\n    address: \":%s\"\n" "$$p" "$$p"; done > /tmp/apps.yml;
-      sed "/^entryPoints:/r /tmp/apps.yml" /etc/dokploy/traefik/traefik.yml > /tmp/traefik.yml;
-      exec traefik --configFile=/tmp/traefik.yml'
+      sh -c 'for p in $$(seq 24500 24563); do printf "  app%s:\n    address: \":%s\"\n" "$$p" "$$p"; done |
+      sed "/^entryPoints:/r /dev/stdin" /etc/dokploy/traefik/traefik.yml > /tmp/traefik.yml; exec traefik --configFile=/tmp/traefik.yml'
     depends_on:
       - dokploy
     networks:
