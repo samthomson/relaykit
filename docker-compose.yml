@@ -68,11 +68,20 @@ services:
     volumes:
       - dokploy_data:/etc/dokploy
       - /var/run/docker.sock:/var/run/docker.sock:ro
-    # traefik listens only on entrypoints defined in its static config, which dokploy owns:
-    # add app<port> to a copy of it on every start.
-    command: >
-      sh -c 'for p in $$(seq 24500 24563); do printf "  app%s:\n    address: \":%s\"\n" "$$p" "$$p"; done |
-      sed "/^entryPoints:/r /dev/stdin" /etc/dokploy/traefik/traefik.yml > /tmp/traefik.yml; exec traefik --configFile=/tmp/traefik.yml'
+    # traefik only listens on entrypoints named in its static config, which dokploy owns and
+    # rewrites — so every start makes a copy with one entrypoint per app port, and runs on that.
+    command:
+      - sh
+      - -c
+      - |
+        # 1. one entrypoint per app port: app24500, app24501, … (apps route on theirs by label)
+        for p in $$(seq 24500 24563); do
+          printf '  app%s:\n    address: ":%s"\n' "$$p" "$$p"
+        done > /tmp/apps.yml
+        # 2. splice them under entryPoints: in a copy of dokploy's traefik.yml
+        sed '/^entryPoints:/r /tmp/apps.yml' /etc/dokploy/traefik/traefik.yml > /tmp/traefik.yml
+        # 3. run traefik on the copy
+        exec traefik --configFile=/tmp/traefik.yml
     depends_on:
       - dokploy
     networks:

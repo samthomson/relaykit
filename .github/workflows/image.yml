@@ -59,7 +59,7 @@ jobs:
           images: ${{ env.IMAGE_NAME }}
           tags: |
             # master builds move the beta channel; vX.Y.Z tags move stable (+latest for older installs)
-            type=raw,value=beta,enable={{is_default_branch}}
+            type=raw,value=beta,enable=${{ github.ref_name == github.event.repository.default_branch || github.event_name == 'workflow_dispatch' }}
             type=sha,format=short
             type=raw,value=stable,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
             type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
@@ -103,7 +103,7 @@ jobs:
         with:
           images: ${{ env.IMAGE_NAME }}-app-notif-hub
           tags: |
-            type=raw,value=beta,enable={{is_default_branch}}
+            type=raw,value=beta,enable=${{ github.ref_name == github.event.repository.default_branch || github.event_name == 'workflow_dispatch' }}
             type=raw,value=latest,enable={{is_default_branch}}
             type=sha,format=short
             type=ref,event=tag
@@ -142,7 +142,7 @@ jobs:
         with:
           images: ${{ env.IMAGE_NAME }}-app-hello-world
           tags: |
-            type=raw,value=beta,enable={{is_default_branch}}
+            type=raw,value=beta,enable=${{ github.ref_name == github.event.repository.default_branch || github.event_name == 'workflow_dispatch' }}
             type=sha,format=short
             type=raw,value=stable,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
             type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
@@ -181,7 +181,7 @@ jobs:
         with:
           images: ${{ env.IMAGE_NAME }}-app-relay-explorer
           tags: |
-            type=raw,value=beta,enable={{is_default_branch}}
+            type=raw,value=beta,enable=${{ github.ref_name == github.event.repository.default_branch || github.event_name == 'workflow_dispatch' }}
             type=sha,format=short
             type=ref,event=tag
       - name: Build and push image
@@ -217,7 +217,7 @@ jobs:
         with:
           images: ${{ env.IMAGE_NAME }}-app-blossom-explorer
           tags: |
-            type=raw,value=beta,enable={{is_default_branch}}
+            type=raw,value=beta,enable=${{ github.ref_name == github.event.repository.default_branch || github.event_name == 'workflow_dispatch' }}
             type=sha,format=short
             type=ref,event=tag
       - name: Build and push image
@@ -253,7 +253,7 @@ jobs:
         with:
           images: ${{ env.IMAGE_NAME }}-app-nsite-explorer
           tags: |
-            type=raw,value=beta,enable={{is_default_branch}}
+            type=raw,value=beta,enable=${{ github.ref_name == github.event.repository.default_branch || github.event_name == 'workflow_dispatch' }}
             type=sha,format=short
             type=ref,event=tag
       - name: Build and push image
@@ -289,7 +289,7 @@ jobs:
         with:
           images: ${{ env.IMAGE_NAME }}-app-grasp-explorer
           tags: |
-            type=raw,value=beta,enable={{is_default_branch}}
+            type=raw,value=beta,enable=${{ github.ref_name == github.event.repository.default_branch || github.event_name == 'workflow_dispatch' }}
             type=sha,format=short
             type=ref,event=tag
       - name: Build and push image
