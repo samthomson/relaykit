@@ -108,11 +108,14 @@ jobs:
       matrix:
         app: ${{ fromJson(needs.apps.outputs.apps) }}
         platform: [linux/amd64, linux/arm64]
+        # slug: the platform's name in artifact names, which cannot contain a slash
         include:
           - platform: linux/amd64
             runner: ubuntu-latest
+            slug: amd64
           - platform: linux/arm64
             runner: ubuntu-24.04-arm
+            slug: arm64
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -147,7 +150,7 @@ jobs:
       - name: Upload digest
         uses: actions/upload-artifact@v4
         with:
-          name: digests-${{ matrix.app }}-${{ matrix.platform }}
+          name: digests-${{ matrix.app }}-${{ matrix.slug }}
           path: ${{ runner.temp }}/digests/*
           if-no-files-found: error
           retention-days: 1
