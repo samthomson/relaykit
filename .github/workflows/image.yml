@@ -192,10 +192,11 @@ jobs:
       - name: Create manifest lists and push
         working-directory: ${{ runner.temp }}/digests
         run: |
+          # each app's digests were uploaded as files named <app>/<digest>
           echo "${{ steps.meta.outputs.tags }}" | while IFS= read -r image_and_tag; do
             image="${image_and_tag%%:*}"
             app="${image##*-app-}"
             refs=""
-            for digest in "$app"/*; do refs="$refs $image@sha256:$digest"; done
+            for digest in "$app"/*; do refs="$refs $image@sha256:${digest##*/}"; done
             docker buildx imagetools create -t "$image_and_tag" $refs
           done
