@@ -69,6 +69,16 @@ export const buildRelaykitTheme = (options: RelaykitThemeOptions = {}): MantineT
       SegmentedControl: {
         defaultProps: { color: options.primaryColor ?? 'relaykit' },
       },
+      Card: {
+        vars: () => ({
+          root: {
+            // the apps page: installed cards carry a tint of the brand, available ones stay neutral.
+            // alpha tints, so they sit on the body in both color schemes
+            '--card-bg-installed': `var(--mantine-color-${options.primaryColor ?? 'relaykit'}-light)`,
+            '--card-bg-available': 'var(--mantine-color-gray-light)',
+          } as CSSProperties,
+        }),
+      },
       NavLink: {
         defaultProps: { variant: 'light', color: options.primaryColor ?? 'relaykit' },
       },

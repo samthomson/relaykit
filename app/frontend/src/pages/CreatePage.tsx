@@ -4,7 +4,7 @@ import { IconExternalLink } from '@tabler/icons-react';
 import { useDisclosure } from '@mantine/hooks';
 import { SimplePool } from 'nostr-tools/pool';
 import { toast } from 'sonner';
-import { bumpPatch, buildAppTemplate, buildReleaseTemplate, isValidPresetVersion, PRESET_APP_ENTRYPOINT_VAR, type CatalogEntry, type ExtraFile, type PrefillPreset, type PresetExtraDomain, type PresetField, type PresetReleasePayload } from '../../../shared/preset-events';
+import { bumpPatch, buildAppTemplate, buildReleaseTemplate, isValidPresetVersion, PRESET_APP_ENTRYPOINT_VAR, unpinnedRefusal, unpinnedReferences, type CatalogEntry, type ExtraFile, type PrefillPreset, type PresetExtraDomain, type PresetField, type PresetReleasePayload } from '../../../shared/preset-events';
 import { SERVICE_TYPE, type ServiceType } from '../../../shared/serviceType';
 import { EMBEDDED_APP_CONTEXT_KEYS, EMBEDDED_APP_GRANTS, type EmbeddedAppGrant } from '../../../shared/embeddedBridge';
 import { trpc } from '../trpc';
@@ -16,7 +16,7 @@ const COMPOSE_SCAFFOLD = `# Routing is configured via Dokploy's Domains API, not
 # Use {{DEPLOY_SUFFIX}} in volume names so each deployment gets its own volume.
 services:
   my-service:
-    image: hello-world:latest
+    image: docker.io/scsibug/nostr-rs-relay:0.10.0  # a full version or a digest (repo@sha256:...), never latest
     restart: unless-stopped
     volumes:
       - my_data_{{DEPLOY_SUFFIX}}:/data
@@ -174,6 +174,11 @@ const prefillFrom = async (eventId: string) => {
   const publish = async () => {
     if (!isValidPresetVersion(version)) {
       toast.error('version must be X.Y.Z (e.g. 1.2.0)');
+      return;
+    }
+    const unpinned = [compose, ...extraFiles.filter((f) => /\.ya?ml$/.test(f.name.trim())).map((f) => f.content)].flatMap(unpinnedReferences);
+    if (unpinned.length > 0) {
+      toast.error(unpinnedRefusal(unpinned));
       return;
     }
     if (!(await checkNostrExtension())) {

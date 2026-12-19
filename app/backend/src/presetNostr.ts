@@ -8,9 +8,9 @@
  */
 import { verifyEvent } from 'nostr-tools/pure'
 import { nip19 } from 'nostr-tools'
-import { pool, verifiedEvents } from './nostr'
+import { pool, relayEvents, verifiedEvents } from './nostr'
 import { getRelaykitSettings } from './settings'
-import { PRESET_CATALOG_TTL_MS } from './constants'
+import { PRESET_CATALOG_QUERY_TIMEOUT_MS, PRESET_CATALOG_RETRY_MS, PRESET_CATALOG_TTL_MS } from './constants'
 import {
   PRESET_APP_KIND,
   PRESET_RELEASE_KIND,
@@ -34,6 +34,8 @@ type CatalogCache = {
 }
 
 let cache: CatalogCache | null = null
+/** The fetch under way, shared by every caller that arrives before it ends: one relay round-trip for all of them. */
+let fetching: Promise<CatalogCache> | null = null
 
 export const getCatalogRelays = async (): Promise<string[]> =>
   getRelaykitSettings().catalogRelays.filter((url) => /^wss?:\/\//.test(url))
@@ -45,17 +47,23 @@ export const resetCatalogCache = (): void => {
 }
 
 
-export const getNostrCatalog = async (force = false): Promise<CatalogCache> => {
-  if (!force && cache && Date.now() - cache.fetchedAt < PRESET_CATALOG_TTL_MS) return cache
-
+/** The catalog as the relays hold it right now. Every catalog relay has to answer in full: one that can't
+ * be reached or stops half-way fails the fetch instead of shrinking the catalog. */
+const fetchCatalog = async (): Promise<CatalogCache> => {
   const relays = await getCatalogRelays()
-  const [rawApps, rawReleases] = await Promise.all([
-    pool.querySync(relays, { kinds: [PRESET_APP_KIND], '#f': [PRESET_PLATFORM_RELAYKIT] }),
-    pool.querySync(relays, { kinds: [PRESET_RELEASE_KIND], '#f': [PRESET_PLATFORM_RELAYKIT] }),
-  ])
+  const perRelay = await Promise.all(
+    relays.map((url) =>
+      Promise.all([
+        relayEvents(url, { kinds: [PRESET_APP_KIND], '#f': [PRESET_PLATFORM_RELAYKIT] }, PRESET_CATALOG_QUERY_TIMEOUT_MS),
+        relayEvents(url, { kinds: [PRESET_RELEASE_KIND], '#f': [PRESET_PLATFORM_RELAYKIT] }, PRESET_CATALOG_QUERY_TIMEOUT_MS),
+      ]),
+    ),
+  )
+  const rawApps = verifiedEvents(perRelay.flatMap(([apps]) => apps))
+  const rawReleases = verifiedEvents(perRelay.flatMap(([, releases]) => releases))
 
   const appEvents = new Map<string, NostrEvent>()
-  for (const ev of verifiedEvents(rawApps)) {
+  for (const ev of rawApps) {
     const info = parseAppEvent(ev)
     if (!info) continue
     const key = `${ev.pubkey}:${info.appId}`
@@ -66,7 +74,7 @@ export const getNostrCatalog = async (force = false): Promise<CatalogCache> => {
   // group valid releases by (pubkey, appId), keep the latest of each group
   const latestByApp = new Map<string, NostrEvent>()
   const releaseEvents = new Map<string, NostrEvent>()
-  for (const ev of verifiedEvents(rawReleases)) {
+  for (const ev of rawReleases) {
     const info = parseReleaseEvent(ev)
     if (!info) continue
     releaseEvents.set(ev.id, ev)
@@ -89,8 +97,26 @@ export const getNostrCatalog = async (force = false): Promise<CatalogCache> => {
     presets.push({ ...resolved, publisherNpub: nip19.npubEncode(release.pubkey) })
   }
 
-  cache = { fetchedAt: Date.now(), presets, appEvents, releaseEvents }
-  return cache
+  return { fetchedAt: Date.now(), presets, appEvents, releaseEvents }
+}
+
+export const getNostrCatalog = async (force = false): Promise<CatalogCache> => {
+  if (!force && cache && Date.now() - cache.fetchedAt < PRESET_CATALOG_TTL_MS) return cache
+  if (!fetching) {
+    fetching = fetchCatalog().finally(() => {
+      fetching = null
+    })
+  }
+  try {
+    cache = await fetching
+    return cache
+  } catch (error) {
+    // to a refresh the failure is the answer; otherwise the last good catalog stands, and is asked for again shortly
+    if (force || !cache) throw error
+    console.warn(`catalog relays unreachable, keeping the one fetched at ${new Date(cache.fetchedAt).toISOString()}: ${error instanceof Error ? error.message : String(error)}`)
+    cache.fetchedAt = Date.now() - PRESET_CATALOG_TTL_MS + PRESET_CATALOG_RETRY_MS
+    return cache
+  }
 }
 
 /** All verified releases of one service — version list UI + update fallback. */
@@ -103,22 +129,6 @@ export const getReleasesFor = async (pubkey: string, appId: string): Promise<Nos
     if (parseReleaseEvent(ev)) cache?.releaseEvents.set(ev.id, ev)
   }
   return events.filter((ev) => !!parseReleaseEvent(ev))
-}
-
-/** All release versions per appId for one publisher — the migrate page uses this to
- * pick free versions, in one relay round-trip instead of one per preset. */
-export const getReleaseVersionsByAuthor = async (pubkey: string): Promise<Record<string, string[]>> => {
-  const relays = await getCatalogRelays()
-  const events = verifiedEvents(
-    await pool.querySync(relays, { kinds: [PRESET_RELEASE_KIND], authors: [pubkey] }),
-  )
-  const versionsByAppId: Record<string, string[]> = {}
-  for (const ev of events) {
-    const info = parseReleaseEvent(ev)
-    if (!info) continue
-    ;(versionsByAppId[info.appId] ??= []).push(info.version)
-  }
-  return versionsByAppId
 }
 
 export type PresetUpdate = {

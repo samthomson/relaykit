@@ -93,6 +93,34 @@ export const dokployFetch = async (endpoint: string, options: RequestInit = {}) 
   }
 }
 
+/** A compose's newest deployment row (dokploy lists them newest first). Dokploy writes it when the
+ * queued deployment starts — until then the compose's own status is still the previous one's. */
+export const latestDeployment = async (composeId: string): Promise<{ deploymentId: string; status: string } | null> => {
+  const deployments = (await dokployFetch(`/api/deployment.allByCompose?composeId=${composeId}`)) as { deploymentId: string; status?: string | null }[]
+  const latest = deployments[0]
+  return latest ? { deploymentId: latest.deploymentId, status: String(latest.status || '').toLowerCase() } : null
+}
+
+/**
+ * Why a compose's latest deployment gave up: the end of its log without the image pull progress.
+ * Dokploy keeps deployment logs as files; this endpoint is the only way to read them.
+ */
+export const readLatestDeploymentError = async (composeId: string): Promise<string | null> => {
+  const latest = await latestDeployment(composeId)
+  if (!latest) return null
+  const log = String(await dokployFetch(`/api/deployment.readLogs?deploymentId=${latest.deploymentId}`))
+  const lines = log
+    .split('\n')
+    .map((line) => line.replace(/^[0-9a-f]{12}\s+/, '').trimEnd())
+    // no image pull progress, and none of dokploy's deployment banner or bookkeeping
+    .filter(
+      (line) =>
+        line &&
+        !/^(\s*Image\s+\S+\s+(Pulling|Pulled|Waiting)\b|Downloading|Extracting|Pulling fs layer|Verifying Checksum|Download complete|Pull complete|Waiting\b|║|╔|╚|Initializing deployment$|File '.*' created:|Error occurred ❌)/.test(line),
+    )
+  return lines.slice(-8).join('\n') || null
+}
+
 export const parseServiceEnvVarsString = (env: string | undefined): Record<string, string> => {
   const out: Record<string, string> = {}
   if (!env) return out
@@ -129,10 +157,8 @@ export const loadCompose = async (composeId: string): Promise<Record<string, unk
   return compose as Record<string, unknown> // dokploy API row; fields read individually below
 }
 
-export const loadComposeAppName = async (composeId: string): Promise<string> => {
-  const cached = composeAppNameCache.get(composeId)
-  if (cached && Date.now() - cached.at < COMPOSE_APP_NAME_TTL_MS) return cached.appName
-  const compose = await loadCompose(composeId)
+/** The runtime name of a compose's project: what its containers and volumes are labelled with. */
+export const composeAppNameOf = (compose: Record<string, unknown>): string => {
   const appName = String(compose.appName || '').trim()
   if (!appName) {
     throw new TRPCError({
@@ -140,6 +166,13 @@ export const loadComposeAppName = async (composeId: string): Promise<string> => 
       message: 'Could not resolve runtime app name for this service.',
     })
   }
+  return appName
+}
+
+export const loadComposeAppName = async (composeId: string): Promise<string> => {
+  const cached = composeAppNameCache.get(composeId)
+  if (cached && Date.now() - cached.at < COMPOSE_APP_NAME_TTL_MS) return cached.appName
+  const appName = composeAppNameOf(await loadCompose(composeId))
   composeAppNameCache.set(composeId, { appName, at: Date.now() })
   return appName
 }

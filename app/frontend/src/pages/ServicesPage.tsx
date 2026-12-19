@@ -14,6 +14,7 @@ import {
 import type { ServiceInsightsResponse } from '../../../shared/insights';
 import { formatBytesRounded } from '../../../shared/format';
 import type { ServiceFact } from '../../../shared/serviceFacts';
+import { deploymentFinished } from '../../../shared/deployment';
 import { EmbeddedAppModal } from '../embedded/EmbeddedAppModal';
 import { appsOrigin, parseGrants, type LaunchableApp } from '../embedded/registry';
 import { AddServicePresetModal } from '../components/AddServicePresetModal';
@@ -1140,7 +1141,10 @@ export const ServiceList = () => {
   const launchableApps = useMemo(() => {
     const map = new Map<string, LaunchableApp>()
     for (const service of services) {
-      if (!service?.isApp || !service?.presetId) continue
+      // an app is only launchable once its deployment finished — an installing or failed one has nothing to open
+      if (!service?.isApp || !service?.presetId || !deploymentFinished(service.deploymentStatus)) continue
+      // a draft test-deployed from /create never stands in for the same app installed from a release
+      if (!service.presetSource && map.has(service.presetId)) continue
       map.set(service.presetId, {
         id: service.presetId,
         label: service.serviceType || service.name,

@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Badge, Box, Button, Card, Group, Modal, SimpleGrid, Stack, Text } from '@mantine/core';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Badge, Box, Button, Card, Code, Group, Modal, SimpleGrid, Stack, Text } from '@mantine/core';
 import { RubixLoader, RubixLoaderColor } from '@samthomson/rubix-loader';
 import { toast } from 'sonner';
 import { trpc } from '../trpc';
@@ -7,29 +7,57 @@ import { EmbeddedAppModal } from '../embedded/EmbeddedAppModal';
 import { appDevOrigin, appsOrigin, parseGrants, type LaunchableApp } from '../embedded/registry';
 import { useRefreshServices } from '../contexts/RefreshServicesContext';
 import { useAuth } from '../contexts/AuthContext';
-import { Link } from 'react-router-dom';
+
 import { isRelayType } from '../../../shared/serviceType';
 import { type EmbeddedAppGrant } from '../../../shared/embeddedBridge';
 import { isMajorBump, presetUpdateLabel, type CatalogEntry, type PresetUpdatesByComposeId } from '../../../shared/preset-events';
+import { appDeploymentState, type AppDeploymentState, type DeploymentStatus } from '../../../shared/deployment';
 import { ComposeDiff } from '../components/ComposeDiff';
 import { DeployModal, renderIcon, toPickerPreset } from './ServicesPage';
 
 const shortNpub = (npub: string): string => `${npub.slice(0, 10)}…${npub.slice(-4)}`;
 
 const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+const ICON_LINE = { lineHeight: 1 };
+const SHRINKABLE = { minWidth: 0 };
+const LOG_STYLE = { overflow: 'auto', fontSize: 11 };
+
+/** An app card's icon, name and the line under the name: its state badges, or its summary. */
+const AppCardHeader = ({ icon, label, children }: { icon: string | undefined; label: string; children: ReactNode }) => (
+  <Group gap="xs" wrap="nowrap" align="flex-start">
+    <Box style={ICON_LINE}>{renderIcon(icon, 26)}</Box>
+    <Stack gap={4} style={SHRINKABLE}>
+      <Text fw={600}>{label}</Text>
+      {children}
+    </Stack>
+  </Group>
+);
 
 /** The catalog is per (publisher, app id): two publishers may list the same id. */
 const catalogKey = (publisherNpub: string | undefined, id: string): string => `${publisherNpub ?? ''}:${id}`;
 
 type InstalledApp = {
   composeId: string;
+  /** the app's id and label as installed: its card shows them without a catalog entry too */
+  id: string;
+  label: string;
+  /** taxonomy of the service the app is for — drives the loader cube colour */
+  type?: string | null;
+  /** the publisher of the release it was installed from; absent for a draft test deploy */
+  publisherNpub?: string;
   /** where the installed app is served — null when its routing can't be resolved (missing port/domain) */
   origin: string | null;
   basePath: string;
   version: string | null;
   contextKeys: string[];
   grants: EmbeddedAppGrant[];
+  /** installing: a deployment is queued or under way; failed: it gave up (see error); then by its containers */
+  state: AppDeploymentState;
+  error: string | null;
 };
+
+/** An installed app's card: with its catalog entry, or without one. */
+type InstalledCard = { key: string; entry: CatalogEntry | null; installed: InstalledApp };
 
 /** The service-row fields the apps page reads (listServices rows; app composes are hidden from the services page). */
 type ServiceRow = {
@@ -42,10 +70,33 @@ type ServiceRow = {
   grants?: string[] | null;
   domains?: { host: string }[];
   presetSource?: { version: string | null; publisherNpub?: string } | null;
+  serviceType?: string;
+  /** the containers' state once deployed (running | stopped) */
+  status?: string | null;
+  deploymentStatus?: DeploymentStatus;
+  deploymentError?: string | null;
 };
 
+/** An installed app as its card shows it. `queued`: a retry or update relaykit requested that dokploy has not started. */
+const installedAppOf = (service: ServiceRow, queued: boolean): InstalledApp => ({
+  composeId: service.composeId,
+  id: service.presetId ?? '',
+  label: service.serviceType ?? service.presetId ?? '',
+  type: service.type ?? null,
+  publisherNpub: service.presetSource?.publisherNpub,
+  // domain-registered app (notif-hub) → its origin; path-routed app → its own port at /apps/<id>
+  ...(service.domains?.[0]?.host
+    ? { origin: `https://${service.domains[0].host}`, basePath: '' }
+    : { origin: service.appPort ? appsOrigin(service.appPort) : null, basePath: `/apps/${service.presetId ?? ''}` }),
+  version: service.presetSource?.version ?? null,
+  contextKeys: service.contextKeys ?? [],
+  grants: parseGrants(service.grants),
+  state: appDeploymentState(service.deploymentStatus, service.status, queued),
+  error: service.deploymentError ?? null,
+});
+
 export const AppsPage = () => {
-  const { services, triggerRefresh, refreshTrigger } = useRefreshServices();
+  const { services, servicesLoading, servicesError, triggerRefresh } = useRefreshServices();
   const { npub } = useAuth();
   const [apps, setApps] = useState<CatalogEntry[]>([]);
   const [catalogError, setCatalogError] = useState<string | null>(null);
@@ -63,11 +114,20 @@ export const AppsPage = () => {
   const [updateBusy, setUpdateBusy] = useState(false);
   const [uninstalling, setUninstalling] = useState<{ label: string; composeId: string } | null>(null);
   const [uninstallBusy, setUninstallBusy] = useState(false);
+  /** catalog keys with a deploy just requested, until the services list reports the compose */
+  const [pending, setPending] = useState<Record<string, true>>({});
+  /** what a finishing deployment was asked as, for its toast: an install unless it was an update */
+  const requestedAs = useRef(new Map<string, 'install' | 'update'>());
+  const seenStates = useRef(new Map<string, InstalledApp['state']>());
+  /** retries and updates relaykit requested that dokploy has not started: composeId → the deployment row that preceded the request */
+  const [awaiting, setAwaiting] = useState<Record<string, string | null>>({});
 
+  const dropPending = (key: string) => setPending((current) => Object.fromEntries(Object.entries(current).filter(([k]) => k !== key)));
+
+  // on page load, straight from the relays: a freshly published app must show up, not after the catalog cache expires
   useEffect(() => {
     let alive = true;
     const load = async () => {
-      // straight from the relays: a freshly published app must show up, not after the catalog cache expires
       const catalog = await trpc.presetCatalog.query({ refresh: true }).catch((e: unknown) => {
         if (alive) setCatalogError(errorMessage(e));
         return null;
@@ -84,7 +144,7 @@ export const AppsPage = () => {
     return () => {
       alive = false;
     };
-  }, [refreshTrigger]);
+  }, []);
 
   const rows = (Array.isArray(services) ? services : []) as ServiceRow[];
 
@@ -92,25 +152,82 @@ export const AppsPage = () => {
     const map = new Map<string, InstalledApp>();
     for (const service of rows) {
       if (!service?.isApp || !service?.presetId) continue;
-      map.set(catalogKey(service.presetSource?.publisherNpub, service.presetId), {
-        composeId: service.composeId,
-        // domain-registered app (notif-hub) → its origin; path-routed app → its own port at /apps/<id>
-        ...(service.domains?.[0]?.host
-          ? { origin: `https://${service.domains[0].host}`, basePath: '' }
-          : { origin: service.appPort ? appsOrigin(service.appPort) : null, basePath: `/apps/${service.presetId}` }),
-        version: service.presetSource?.version ?? null,
-        contextKeys: service.contextKeys ?? [],
-        grants: parseGrants(service.grants),
-      });
+      map.set(catalogKey(service.presetSource?.publisherNpub, service.presetId), installedAppOf(service, service.composeId in awaiting));
     }
     return map;
-  }, [services]);
+  }, [services, awaiting]);
+
+  // installed without a listing, one card per install: a draft from /create's "deploy & test here", an app
+  // whose listing is gone, or an install from before app releases. Told apart only once the catalog loaded,
+  // and not when it didn't
+  const uncataloged: InstalledCard[] = useMemo(() => {
+    if (!loaded || catalogError) return [];
+    return rows.flatMap((service) => {
+      if (!service?.isApp || !service?.presetId) return [];
+      const key = catalogKey(service.presetSource?.publisherNpub, service.presetId);
+      return apps.some((entry) => catalogKey(entry.publisherNpub, entry.id) === key) ? [] : [{ key: service.composeId, entry: null, installed: installedAppOf(service, service.composeId in awaiting) }];
+    });
+  }, [rows, apps, loaded, catalogError, awaiting]);
+
+  const installedAll = useMemo(() => [...installedByKey.values(), ...uncataloged.map((card) => card.installed)], [installedByKey, uncataloged]);
+  const anyInstalling = installedAll.some((app) => app.state === 'installing');
+
+  // a deploy in progress is the one thing worth polling for: three seconds after each answer, the next
+  // one — the services list, and for a retry or update dokploy has queued, its deployments — until none
+  // is. Chained rather than at a fixed interval: a list still loading is never overtaken and discarded.
+  useEffect(() => {
+    if (!anyInstalling || servicesLoading) return;
+    let alive = true;
+    const load = async () => {
+      if (Object.keys(awaiting).length > 0) {
+        try {
+          // dokploy writes a deployment's row when it starts it: a row other than the one before the request means it has
+          const latest = await trpc.deploymentStates.query({ composeIds: Object.keys(awaiting) });
+          if (alive) setAwaiting((current) => Object.fromEntries(Object.entries(current).filter(([composeId, before]) => latest[composeId] === before)));
+        } catch (e: unknown) {
+          if (!alive) return;
+          // the compose's status alone tells the rest: stop asking, once
+          setAwaiting({});
+          toast.error(`could not tell whether the deploy has started: ${errorMessage(e)}`);
+        }
+      }
+      triggerRefresh();
+    };
+    const id = window.setTimeout(() => void load(), 3000);
+    return () => {
+      alive = false;
+      window.clearTimeout(id);
+    };
+  }, [anyInstalling, awaiting, servicesLoading, services, triggerRefresh]);
+
+  // a deploy that just finished (or gave up) says so, once; a requested one is settled once its compose is listed
+  useEffect(() => {
+    for (const app of installedAll) {
+      const before = seenStates.current.get(app.composeId);
+      seenStates.current.set(app.composeId, app.state);
+      if (before !== 'installing' || app.state === 'installing') continue;
+      const action = requestedAs.current.get(app.composeId) ?? 'install';
+      if (app.state === 'failed') toast.error(`${app.label} ${action} failed`, { description: app.error ?? undefined });
+      else toast.success(`${app.label} ${action === 'update' ? 'updated' : 'installed'}`);
+    }
+    setPending((current) => {
+      const next = Object.fromEntries(Object.entries(current).filter(([key]) => !installedByKey.has(key)));
+      return Object.keys(next).length === Object.keys(current).length ? current : next;
+    });
+    // a requested deploy whose app is gone is nobody's to wait for
+    const composeIds = new Set(installedAll.map((app) => app.composeId));
+    setAwaiting((current) => {
+      const next = Object.fromEntries(Object.entries(current).filter(([composeId]) => composeIds.has(composeId)));
+      return Object.keys(next).length === Object.keys(current).length ? current : next;
+    });
+  }, [installedAll, installedByKey]);
 
   // Update detection rides the same event-id check as services (catches republished same-version
   // releases and rollbacks), run once per services load.
   useEffect(() => {
     const composeIds = [...installedByKey.values()].map((app) => app.composeId);
-    if (composeIds.length === 0) return;
+    // while something is installing the list changes every few seconds: check once it settles
+    if (composeIds.length === 0 || anyInstalling) return;
     let alive = true;
     const load = async () => {
       try {
@@ -124,7 +241,7 @@ export const AppsPage = () => {
     return () => {
       alive = false;
     };
-  }, [installedByKey]);
+  }, [installedByKey, anyInstalling]);
 
   const knownRelays = useMemo(
     () =>
@@ -138,46 +255,74 @@ export const AppsPage = () => {
     [services],
   );
 
-  const openApp = (entry: CatalogEntry) => {
-    const installed = installedByKey.get(catalogKey(entry.publisherNpub, entry.id));
-    // dev: a locally running vite server (yarn dev) stands in for a deployed app
-    if (!installed?.origin && !appDevOrigin(entry.id)) return;
+  /** an installed app runs the code of its installed release, so its own grants and context apply */
+  const openInstalled = (app: InstalledApp, label: string) => {
+    // only once its deployment finished; until then a dev server is all that stands in for it
+    if (app.state !== 'running' || !app.origin) return;
+    setLaunch({
+      app: {
+        id: app.id,
+        label,
+        serviceType: app.type ?? null,
+        contextKeys: app.contextKeys,
+        grants: app.grants,
+        origin: app.origin,
+        basePath: app.basePath,
+        version: app.version,
+        publisherNpub: app.publisherNpub,
+      },
+    });
+  };
+
+  /** an app that is only in the catalog: nothing is installed, so its dev server stands in for it */
+  const openDevServer = (entry: CatalogEntry) => {
+    if (!appDevOrigin(entry.id)) return;
     setLaunch({
       app: {
         id: entry.id,
         label: entry.label,
         serviceType: entry.type ?? null,
-        // an installed app runs the code of its installed release, so its own grants apply —
-        // the catalog's latest only stands in for the dev-server launch
-        ...(installed
-          ? {
-              contextKeys: installed.contextKeys,
-              grants: installed.grants,
-              origin: installed.origin ?? undefined,
-              basePath: installed.basePath,
-              version: installed.version,
-              publisherNpub: entry.publisherNpub,
-            }
-          : { contextKeys: entry.app?.contextKeys ?? [], grants: parseGrants(entry.app?.grants) }),
+        contextKeys: entry.app?.contextKeys ?? [],
+        grants: parseGrants(entry.app?.grants),
+        publisherNpub: entry.publisherNpub,
       },
     });
   };
 
   const install = async (entry: CatalogEntry, config: Record<string, string>) => {
+    const key = catalogKey(entry.publisherNpub, entry.id);
     setInstallingBusy(true);
     setInstallError(null);
+    setPending((current) => ({ ...current, [key]: true }));
     try {
-      // no environment: the backend puts apps in relaykit's own apps project
-      await trpc.deployService.mutate({ source: entry.source, config });
-      toast.success('app deployment started!');
+      // no environment: the backend puts apps in relaykit's own apps project. The card shows it
+      // installing until dokploy reports the deployment finished — nothing to announce yet.
+      const result = await trpc.deployService.mutate({ source: entry.source, config });
+      requestedAs.current.set(result.composeId, 'install');
+      // the first list after this may already report it settled: remember it was asked for, so that gets announced
+      seenStates.current.set(result.composeId, 'installing');
       setInstalling(null);
       triggerRefresh();
     } catch (error) {
+      dropPending(key);
       const message = errorMessage(error);
       setInstallError(message);
-      toast.error(`deploy failed: ${message}`);
+      toast.error(`install failed: ${message}`);
     } finally {
       setInstallingBusy(false);
+    }
+  };
+
+  const retry = async (app: InstalledApp) => {
+    try {
+      const result = await trpc.redeployService.mutate({ composeId: app.composeId });
+      // what it was asked as the first time round: a retried update is still an update
+      requestedAs.current.set(app.composeId, requestedAs.current.get(app.composeId) ?? 'install');
+      seenStates.current.set(app.composeId, 'installing');
+      setAwaiting((current) => ({ ...current, [app.composeId]: result.previousDeploymentId }));
+      triggerRefresh();
+    } catch (error) {
+      toast.error(`could not retry ${app.label}: ${errorMessage(error)}`);
     }
   };
 
@@ -239,8 +384,11 @@ export const AppsPage = () => {
     if (!updating) return;
     setUpdateBusy(true);
     try {
-      await trpc.updatePreset.mutate({ composeId: updating.composeId });
-      toast.success('app updated');
+      const result = await trpc.updatePreset.mutate({ composeId: updating.composeId });
+      // the card shows it installing until dokploy reports the deployment finished
+      requestedAs.current.set(updating.composeId, 'update');
+      seenStates.current.set(updating.composeId, 'installing');
+      setAwaiting((current) => ({ ...current, [updating.composeId]: result.previousDeploymentId }));
       setUpdating(null);
       triggerRefresh();
     } catch (error) {
@@ -253,6 +401,30 @@ export const AppsPage = () => {
   const relayOptionsParam = knownRelays.length > 0 ? knownRelays.join(',') : undefined;
   const updatingInstall = updating ? [...installedByKey.values()].find((app) => app.composeId === updating.composeId) ?? null : null;
   const updateIsMajor = !!updatingInstall?.version && !!updateDiff && isMajorBump(updatingInstall.version, updateDiff.newVersion);
+  // installed apps are for launching, the rest are for deciding on: two lists, each with its own card
+  const cataloged: InstalledCard[] = apps.flatMap((entry) => {
+    const key = catalogKey(entry.publisherNpub, entry.id);
+    const installed = installedByKey.get(key);
+    return installed ? [{ key, entry, installed }] : [];
+  });
+  const availableEntries = apps.filter((entry) => !installedByKey.has(catalogKey(entry.publisherNpub, entry.id)));
+  // when the catalog can't be read, the installs it would have matched still get their card, only without what a listing adds
+  const catalogKeys = new Set(apps.map((entry) => catalogKey(entry.publisherNpub, entry.id)));
+  const installedCards: InstalledCard[] = [
+    ...cataloged,
+    ...(catalogError ? [...installedByKey].filter(([key]) => !catalogKeys.has(key)).map(([key, installed]) => ({ key, entry: null, installed })) : []),
+  ];
+  const installedGroups = [
+    {
+      title: 'installed',
+      note: null,
+      empty: loaded && !servicesLoading && !servicesError && installedCards.length === 0 && uncataloged.length === 0 ? 'no apps installed yet — pick one below.' : null,
+      cards: installedCards,
+    },
+    ...(uncataloged.length > 0
+      ? [{ title: 'not in the catalog', note: 'installed without a listing — a draft test deploy from /create, an app whose listing is gone, or an install from before apps had releases', empty: null, cards: uncataloged }]
+      : []),
+  ];
 
   return (
     <Stack gap="xl" p="xl">
@@ -323,93 +495,129 @@ export const AppsPage = () => {
       {catalogError && (
         <Text size="sm" c="red">catalog unavailable: {catalogError}</Text>
       )}
-      {loaded && apps.length === 0 && !catalogError && (
-        <Text size="sm" c="dimmed">no apps in the catalog yet.</Text>
-      )}
-
-      <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="md" verticalSpacing="md">
-        {apps.map((entry) => {
-          const installed = installedByKey.get(catalogKey(entry.publisherNpub, entry.id));
-          const update = installed ? updates[installed.composeId] : null;
-          const hasUpdate = !!update?.hasUpdate;
-          const openable = !!installed?.origin || !!appDevOrigin(entry.id);
-          return (
-            <Card key={catalogKey(entry.publisherNpub, entry.id)} withBorder p="md">
-              <Stack gap="md">
-                <Group gap="xs" wrap="nowrap" align="flex-start">
-                  <Box style={{ lineHeight: 1 }}>{renderIcon(entry.icon, 26)}</Box>
-                  <Stack gap={2} style={{ minWidth: 0 }}>
-                    <Text fw={600}>{entry.label}</Text>
-                    <Text size="sm" c="dimmed">{entry.description}</Text>
+      {installedGroups.map((group) => (
+        <Stack key={group.title} gap="md">
+          <Text fw={600} c="dimmed">{group.title}</Text>
+          {group.note && <Text size="sm" c="dimmed">{group.note}</Text>}
+          {group.empty && <Text size="sm" c="dimmed">{group.empty}</Text>}
+          <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="md" verticalSpacing="md">
+            {group.cards.map(({ key, entry, installed }) => {
+              const label = entry?.label ?? installed.label;
+              const hasUpdate = !!entry && !!updates[installed.composeId]?.hasUpdate;
+              // installing from the moment a deploy is requested (pending) until dokploy reports it finished
+              const installingNow = !!pending[key] || installed.state === 'installing';
+              const openable = installed.state === 'running' && !!installed.origin;
+              // what the deploy in flight was asked as: an install, unless this app's was an update
+              const action = requestedAs.current.get(installed.composeId) ?? 'install';
+              return (
+                <Card key={key} withBorder p="md" bg="var(--card-bg-installed)">
+                  <Stack gap="md">
+                    <AppCardHeader icon={entry?.icon} label={label}>
+                      <Group gap={4}>
+                        {installingNow ? (
+                          <Badge variant="light" color="gray" size="xs">{action === 'update' ? 'updating' : 'installing'}</Badge>
+                        ) : installed.state === 'failed' ? (
+                          <Badge variant="light" color="red" size="xs">{action === 'update' ? 'update failed' : 'install failed'}</Badge>
+                        ) : installed.state === 'stopped' ? (
+                          <Badge variant="light" color="gray" size="xs">stopped</Badge>
+                        ) : (
+                          <>
+                            {installed.version && <Badge variant="light" color="gray" size="xs">v{installed.version}</Badge>}
+                            {hasUpdate && <Badge variant="light" color="orange" size="xs">update available</Badge>}
+                          </>
+                        )}
+                      </Group>
+                    </AppCardHeader>
+                    {installed.state === 'failed' && installed.error && (
+                      <Code block mah={180} style={LOG_STYLE}>{installed.error}</Code>
+                    )}
+                    {installingNow ? (
+                      <Group gap="xs">
+                        <RubixLoader size={16} colors={[RubixLoaderColor.RelayKit]} />
+                        <Text size="sm" c="dimmed">{action === 'update' ? 'updating…' : 'installing…'}</Text>
+                      </Group>
+                    ) : (
+                      <Group justify="flex-start" gap="xs">
+                        <Button size="sm" variant="light" color="relaykit" disabled={!openable} onClick={() => openInstalled(installed, label)}>
+                          open
+                        </Button>
+                        {installed.state === 'failed' && (
+                          <Button size="sm" variant="outline" color="relaykit" onClick={() => void retry(installed)}>
+                            retry
+                          </Button>
+                        )}
+                        {hasUpdate && installed.state === 'running' && (
+                          <Button size="sm" variant="outline" color="relaykit" onClick={() => setUpdating({ appId: entry?.id ?? installed.id, composeId: installed.composeId })}>
+                            update
+                          </Button>
+                        )}
+                        <Button size="sm" variant="subtle" color="gray" onClick={() => setUninstalling({ label, composeId: installed.composeId })}>
+                          uninstall
+                        </Button>
+                      </Group>
+                    )}
+                    {installed.state === 'running' && !installed.origin && (
+                      <Text size="xs" c="dimmed">installed, but its address can't be resolved — update or uninstall it.</Text>
+                    )}
                   </Stack>
-                </Group>
-                <Group gap="xs">
-                  <Badge variant="light" color="relaykit" size="xs">v{entry.source.version}</Badge>
-                  {installed && (
-                    <Badge variant="light" color={hasUpdate ? 'orange' : 'green'} size="xs">
-                      installed{installed.version ? ` v${installed.version}` : ''}
-                    </Badge>
-                  )}
-                  {entry.publisherNpub && (
-                    <Badge variant="light" color="gray" size="xs" title={entry.publisherNpub}>{shortNpub(entry.publisherNpub)}</Badge>
-                  )}
-                </Group>
-                {(installed ? installed.grants : parseGrants(entry.app?.grants)).length > 0 && (
-                  <Group gap={4}>
-                    <Text size="xs" c="dimmed">can ask relaykit to:</Text>
-                    {(installed ? installed.grants : parseGrants(entry.app?.grants)).map((grant) => (
-                      <Badge key={grant} variant="outline" color="gray" size="xs">{grant}</Badge>
-                    ))}
-                  </Group>
-                )}
-                <Group justify="flex-start" gap="xs">
-                  {installed ? (
-                    <>
-                      <Button variant="light" color="relaykit" disabled={!openable} onClick={() => openApp(entry)}>
-                        open
-                      </Button>
-                      {hasUpdate && (
-                        <Button size="sm" variant="outline" color="relaykit" onClick={() => setUpdating({ appId: entry.id, composeId: installed.composeId })}>
-                          update
-                        </Button>
-                      )}
-                      <Button size="sm" variant="subtle" color="gray" onClick={() => setUninstalling({ label: entry.label, composeId: installed.composeId })}>
-                        uninstall
-                      </Button>
-                    </>
-                  ) : (
-                    <>
-                      <Button variant="light" color="relaykit" loading={installingBusy && !installing} onClick={() => startInstall(entry)}>
-                        install
-                      </Button>
-                      {appDevOrigin(entry.id) && (
-                        <Button size="sm" variant="subtle" color="gray" onClick={() => openApp(entry)}>
-                          open dev server
-                        </Button>
-                      )}
-                    </>
-                  )}
-                </Group>
-                {installed && !installed.origin && (
-                  <Text size="xs" c="dimmed">installed, but its address can't be resolved — update or uninstall it.</Text>
-                )}
-              </Stack>
-            </Card>
-          );
-        })}
+                </Card>
+              );
+            })}
+          </SimpleGrid>
+        </Stack>
+      ))}
+
+      <Stack gap="md">
+        <Text fw={600} c="dimmed">available</Text>
         {!loaded && (
           <Group gap="xs">
             <RubixLoader size={16} colors={[RubixLoaderColor.RelayKit]} />
             <Text size="sm" c="dimmed">loading apps…</Text>
           </Group>
         )}
-      </SimpleGrid>
-      <Text size="xs" c="dimmed">
-        temp:{' '}
-        <Link to="/migrate-apps" style={{ color: 'var(--mantine-color-anchor)' }}>
-          publish the bundled apps
-        </Link>
-      </Text>
+        {loaded && availableEntries.length === 0 && !catalogError && (
+          <Text size="sm" c="dimmed">no apps in the catalog yet.</Text>
+        )}
+        <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="md" verticalSpacing="md">
+          {availableEntries.map((entry) => {
+            const key = catalogKey(entry.publisherNpub, entry.id);
+            const grants = parseGrants(entry.app?.grants);
+            return (
+              <Card key={key} withBorder p="md" bg="var(--card-bg-available)">
+                <Stack gap="md">
+                  <AppCardHeader icon={entry.icon} label={entry.label}>
+                    <Text size="sm" c="dimmed">{entry.description}</Text>
+                  </AppCardHeader>
+                  <Group gap="xs">
+                    <Badge variant="light" color="relaykit" size="xs">v{entry.source.version}</Badge>
+                    {entry.publisherNpub && (
+                      <Badge variant="light" color="gray" size="xs" title={entry.publisherNpub}>{shortNpub(entry.publisherNpub)}</Badge>
+                    )}
+                  </Group>
+                  {grants.length > 0 && (
+                    <Group gap={4}>
+                      <Text size="xs" c="dimmed">can ask relaykit to:</Text>
+                      {grants.map((grant) => (
+                        <Badge key={grant} variant="outline" color="gray" size="xs">{grant}</Badge>
+                      ))}
+                    </Group>
+                  )}
+                  <Group justify="flex-start" gap="xs">
+                    <Button size="sm" variant="light" color="relaykit" loading={!!pending[key]} onClick={() => startInstall(entry)}>
+                      install
+                    </Button>
+                    {appDevOrigin(entry.id) && (
+                      <Button size="sm" variant="subtle" color="gray" onClick={() => openDevServer(entry)}>
+                        open dev server
+                      </Button>
+                    )}
+                  </Group>
+                </Stack>
+              </Card>
+            );
+          })}
+        </SimpleGrid>
+      </Stack>
     </Stack>
   );
 };

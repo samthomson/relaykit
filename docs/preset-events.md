@@ -243,7 +243,7 @@ the one template variable apps use: relaykit fills it with the app's own entrypo
 ```yaml
 services:
   relay-explorer:
-    image: ghcr.io/samthomson/relaykit-app-relay-explorer:sha-abc1234
+    image: ghcr.io/samthomson/relaykit-app-relay-explorer:1.0.0
     restart: unless-stopped
     expose:
       - "80"
@@ -266,9 +266,17 @@ networks:
 
 Repo mechanics: `app/apps/<id>` stays the source home (dev = vite servers at their ports,
 `yarn dev`); `.github/workflows/image.yml` builds each `ghcr.io/samthomson/relaykit-app-<id>`
-image on push to master (or by manual dispatch on a branch); "release" = publish the 30063
-with the new image tag (sha-pinned via CreatePage prefill), which the apps page offers as an
-update. The relaykit image no longer bundles app dists.
+image on push to master (or by manual dispatch on a branch), tagged with the version in
+`app/apps/<id>/package.json` and only when that tag doesn't exist yet: a version always means
+one image. "Release" = bump that version, let CI build it, publish the 30063 with it; the apps
+page offers it as an update. The relaykit image no longer bundles app dists.
+
+Pinning: every image in a release's compose carries a full version tag or a digest
+(`nostr-rs-relay:0.10.0`, `python:3.12.16-alpine`, `repo@sha256:…`), and a git build names a commit or a
+version tag (`…git#47aecb6a`), whether it is written on the `build:` line or on the `context:` line
+of a long-form build. Publishing refuses anything that moves by itself: `latest`,
+`master`, `alpine`, `3.12-alpine`, an untagged image, an env placeholder. That is what makes a
+version always install the same software.
 
 Launch trust: `(publisher pubkey, app-id)` is pinned at install like any preset; bridge
 grants come only from the installed release's payload.

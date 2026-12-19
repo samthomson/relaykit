@@ -87,3 +87,35 @@ export const dockerSocketMutate = async (pathWithQuery: string, method: 'POST' |
     req.on('error', reject)
     req.end(jsonBody)
   })
+
+/** Untag an image, deleting it when that was its last tag. False when Docker keeps it: it isn't
+ * on this host (404), or a container — stopped ones included — is built from it (409). */
+export const dockerSocketRemoveImage = async (imageRef: string): Promise<boolean> =>
+  new Promise((resolve, reject) => {
+    const req = http.request(
+      {
+        socketPath: DOCKER_SOCKET_PATH,
+        path: `/images/${encodeURIComponent(imageRef)}`,
+        method: 'DELETE',
+      },
+      (res) => {
+        const chunks: Buffer[] = []
+        res.on('data', (chunk) => {
+          chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
+        })
+        res.on('end', () => {
+          if (res.statusCode === 404 || res.statusCode === 409) {
+            resolve(false)
+            return
+          }
+          if ((res.statusCode || 500) >= 400) {
+            reject(new Error(`Docker API DELETE ${res.statusCode}: ${Buffer.concat(chunks).toString('utf8').slice(0, 200)}`))
+            return
+          }
+          resolve(true)
+        })
+      }
+    )
+    req.on('error', reject)
+    req.end()
+  })

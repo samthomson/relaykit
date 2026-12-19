@@ -21,7 +21,11 @@ export const AppDetailsModal = ({ app, opened, onClose }: { app: LaunchableApp; 
   const [listing, setListing] = useState<CatalogEntry | null>(null);
 
   useEffect(() => {
-    if (!opened) return;
+    // an install with no release (a draft test deploy) has no version and no listing to show
+    if (!opened || app.version === null) {
+      setListing(null);
+      return;
+    }
     let alive = true;
     const load = async () => {
       try {
@@ -35,7 +39,7 @@ export const AppDetailsModal = ({ app, opened, onClose }: { app: LaunchableApp; 
     return () => {
       alive = false;
     };
-  }, [opened, app.id, app.publisherNpub]);
+  }, [opened, app.id, app.publisherNpub, app.version]);
 
   return (
     <Modal opened={opened} onClose={onClose} title={<Text ff="monospace" fw={700}>{app.id}</Text>} size="md" centered>
@@ -44,7 +48,7 @@ export const AppDetailsModal = ({ app, opened, onClose }: { app: LaunchableApp; 
           {app.version ? (
             <Text size="sm" ff="monospace">v{app.version}</Text>
           ) : (
-            <Text size="sm" c="dimmed">not installed — this is the dev server</Text>
+            <Text size="sm" c="dimmed">{app.version === null ? 'none — installed from a draft, not from a release' : 'not installed — this is the dev server'}</Text>
           )}
         </Row>
         <Row label="address">

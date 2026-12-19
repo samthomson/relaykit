@@ -9,7 +9,8 @@ import { getBootstrapKey, setBootstrapKey, getOwnerNpub } from './db'
 import { getRelaykitSettings, updateRelaykitSettings } from './settings'
 import { deleteBlossomBlob, evictBlossomCaches, getBlossomBlobDetail, getBlossomContent, getBlossomFacts, getBlossomSummaries, listBlossomServices } from './blossomAdmin'
 import { BLOSSOM_CONTENT_SORT_COLUMNS } from '../../shared/blossom'
-import { dokployFetch, evictComposeAppNames, getComposeAppNameMap, hasComposeAppName, loadComposeAppName, parseServiceEnvVarsString, primeComposeAppName, stringifyEnvVars, type DokployProjectSummary } from './dokploy'
+import { composeAppNameOf, dokployFetch, evictComposeAppNames, getComposeAppNameMap, hasComposeAppName, latestDeployment, loadCompose, loadComposeAppName, parseServiceEnvVarsString, primeComposeAppName, readLatestDeploymentError, stringifyEnvVars, type DokployProjectSummary } from './dokploy'
+import { removeReplacedImagesAfterDeploy, removeUnusedImages } from './imageCleanup'
 import {
   DOKPLOY_URL,
   DEFAULT_PROJECT_NAME,
@@ -44,9 +45,9 @@ import { RELAYKIT_UPDATE_CHANNELS, type RelaykitUpdateChannel } from './constant
 import { isNpanelType } from '../../shared/serviceType'
 import { applyNsiteHostnameToEnv, finalizeNsiteRouterEnv, normalizeNpanelNip05UsersEnv, normalizeVisitorHost, NPANEL_NIP05_USERS_ENV_KEY } from '../../shared/nsite'
 import { createServerInsightsCollector, trimInsightPointsToWindow, type ServiceInsightsResponse } from '../../shared/insights'
-import { checkForUpdate, getNostrCatalog, getReleaseEventById, getReleaseVersionsByAuthor, getReleasesFor, resetCatalogCache, resolveCatalogPreset, type PresetUpdate } from './presetNostr'
+import { checkForUpdate, getNostrCatalog, getReleaseEventById, getReleasesFor, resetCatalogCache, resolveCatalogPreset, type PresetUpdate } from './presetNostr'
 import { fetchNip65Relays } from './nostr'
-import { PRESET_APP_ENTRYPOINT_VAR, PRESET_ENV_KEYS, comparePresetVersions, parsePresetMetadata, parseReleaseEvent, resolvePreset, type PresetAppPayload, type PresetField, type PresetMetadata, type PresetUpdateDiff, type ResolvedPreset } from '../../shared/preset-events'
+import { PRESET_APP_ENTRYPOINT_VAR, PRESET_ENV_KEYS, composeImageRefs, comparePresetVersions, parsePresetMetadata, parseReleaseEvent, resolvePreset, type PresetAppPayload, type PresetField, type PresetMetadata, type PresetUpdateDiff, type ResolvedPreset } from '../../shared/preset-events'
 import { EMBEDDED_APP_GRANTS, type EmbeddedAppGrant } from '../../shared/embeddedBridge'
 
 const t = initTRPC.context<{ auth: AuthContext | null; noBootstrapKey?: boolean; host?: string }>().create()
@@ -221,16 +222,27 @@ const createAndDeployCompose = async (opts: {
       environmentId,
     })
   })
-  await dokployFetch('/api/compose.update', {
-    method: 'POST',
-    body: JSON.stringify({ composeId: createCompose.composeId, env: envString, sourceType: 'raw' })
-  })
-  await syncServiceDomains(createCompose.composeId, opts.presetData, opts.envVars, [])
-  await dokployFetch('/api/compose.deploy', {
-    method: 'POST',
-    body: JSON.stringify({ composeId: createCompose.composeId })
-  })
-  return createCompose.composeId
+  const composeId = createCompose.composeId
+  try {
+    await dokployFetch('/api/compose.update', {
+      method: 'POST',
+      body: JSON.stringify({ composeId, env: envString, sourceType: 'raw' })
+    })
+    await syncServiceDomains(composeId, opts.presetData, opts.envVars, [])
+    await dokployFetch('/api/compose.deploy', {
+      method: 'POST',
+      body: JSON.stringify({ composeId })
+    })
+  } catch (error) {
+    // a compose whose deploy was never requested would sit there forever as "installing": leave nothing behind
+    try {
+      await dokployFetch('/api/compose.delete', { method: 'POST', body: JSON.stringify({ composeId }) })
+    } catch (cleanupError) {
+      console.error(`could not remove the half-created compose ${composeId}:`, cleanupError)
+    }
+    throw error
+  }
+  return composeId
 }
 /**
  * The lowest free port in the apps block, derived from what deployed composes already hold —
@@ -539,30 +551,40 @@ const deleteProjectVolumes = async (appName: string): Promise<string[]> => {
 }
 
 /** Post-dokploy-delete cleanup shared by every delete path (service, environment, group): the
- * dokploy row is gone by now, so sweep each compose project's leftover containers and volumes
- * directly (volumes are where the data lives — compose down alone orphans them) and drop the
- * per-compose caches so nothing reads a deleted service as still present. */
-const sweepDeletedComposes = async (composeIds: string[], appNames: string[]): Promise<number> => {
+ * dokploy row is gone by now, so sweep each compose project's leftover containers, volumes and
+ * images directly (volumes are where the data lives — compose down alone orphans them) and drop
+ * the per-compose caches so nothing reads a deleted service as still present. */
+const sweepDeletedComposes = async (refs: ComposeRef[]): Promise<number> => {
   let removedVolumeCount = 0
-  for (const appName of appNames) {
+  for (const { appName } of refs) {
     await removeProjectContainers(appName)
     removedVolumeCount += (await deleteProjectVolumes(appName)).length
   }
-  evictComposeAppNames(composeIds)
-  evictBlossomCaches(composeIds)
-  for (const composeId of composeIds) {
+  evictComposeAppNames(refs.map((ref) => ref.composeId))
+  evictBlossomCaches(refs.map((ref) => ref.composeId))
+  for (const { composeId } of refs) {
     serviceInsightsHistory.delete(composeId)
   }
-  if (appNames.length > 0) invalidateStorageSnapshot()
+  if (refs.length > 0) invalidateStorageSnapshot()
+  // last: an image shared by two of the deleted services is unused once both are gone
+  await removeUnusedImages(refs.flatMap((ref) => ref.imageRefs))
   return removedVolumeCount
+}
+
+type ComposeRef = { composeId: string; appName: string; imageRefs: string[] }
+
+/** One compose as the delete sweep needs it, read while dokploy still has the row. */
+const loadComposeRef = async (composeId: string): Promise<ComposeRef> => {
+  const compose = await loadCompose(composeId)
+  return { composeId, appName: composeAppNameOf(compose), imageRefs: composeImageRefs(String(compose.composeFile ?? '')) }
 }
 
 /** Resolve every compose under a group (or a single environment) to its appName before the dokploy
  * rows are removed, so cascading deletes can still sweep each service's containers + volumes.
  * Unreadable rows are skipped — dokploy still removes them, they just don't get swept. */
-const resolveComposeRefs = async (where: { projectId?: string; environmentId?: string }): Promise<{ composeId: string; appName: string }[]> => {
+const resolveComposeRefs = async (where: { projectId?: string; environmentId?: string }): Promise<ComposeRef[]> => {
   const projects = (await dokployFetch('/api/project.all')) as { projectId?: string; environments?: { environmentId?: string; compose?: { composeId?: string }[] }[] }[]
-  const refs: { composeId: string; appName: string }[] = []
+  const refs: ComposeRef[] = []
   for (const project of projects) {
     if (where.projectId && project.projectId !== where.projectId) continue
     for (const environment of project.environments || []) {
@@ -570,8 +592,8 @@ const resolveComposeRefs = async (where: { projectId?: string; environmentId?: s
       for (const composeSummary of environment.compose || []) {
         const composeId = String(composeSummary.composeId || '').trim()
         if (!composeId) continue
-        const appName = await loadComposeAppName(composeId).catch(() => null)
-        if (appName) refs.push({ composeId, appName })
+        const ref = await loadComposeRef(composeId).catch(() => null)
+        if (ref) refs.push(ref)
       }
     }
   }
@@ -1033,7 +1055,7 @@ export const appRouter = router({
         method: 'POST',
         body: JSON.stringify({ projectId: input.projectId }),
       })
-      await sweepDeletedComposes(refs.map((ref) => ref.composeId), refs.map((ref) => ref.appName))
+      await sweepDeletedComposes(refs)
       return { success: true }
     }),
 
@@ -1046,7 +1068,7 @@ export const appRouter = router({
         method: 'POST',
         body: JSON.stringify({ environmentId: input.environmentId }),
       })
-      await sweepDeletedComposes(refs.map((ref) => ref.composeId), refs.map((ref) => ref.appName))
+      await sweepDeletedComposes(refs)
       return { success: true }
     }),
 
@@ -1116,7 +1138,7 @@ export const appRouter = router({
               runtimeStatus = runningProjects.has(appName) ? 'running' : 'stopped'
             }
           }
-          
+          const deploymentStatus = String(compose.composeStatus || '').toLowerCase()
           const domainKey = presetData.domainConfigKey ?? 'RELAY_HOST'
           const hostname =
             isNpanelType(presetData.type)
@@ -1134,6 +1156,9 @@ export const appRouter = router({
             presetId: presetData.id,
             serviceType: presetData.label,
             status: String(runtimeStatus).toLowerCase(),
+            deploymentStatus,
+            /** the end of the failed deployment's log; filled in below, only for a failed deployment */
+            deploymentError: null as string | null,
             createdAt: compose.createdAt,
             hostname: hostname || 'No hostname configured',
             domains: compose.domains || [],
@@ -1175,6 +1200,15 @@ export const appRouter = router({
         }
       }
     }
+    // why each failed deployment gave up — the end of its log, read in parallel: two dokploy calls
+    // per service, and a failed one stays failed until its next deploy
+    await Promise.all(
+      services
+        .filter((service) => 'deploymentStatus' in service && (service.deploymentStatus === 'error' || service.deploymentStatus === 'idle'))
+        .map(async (service) => {
+          service.deploymentError = await readLatestDeploymentError(service.composeId)
+        }),
+    )
     services.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
     return services
   }),
@@ -1190,14 +1224,14 @@ export const appRouter = router({
     .mutation(async ({ input }) => {
       await assertDockerSocketAvailable()
 
-      const appName = await loadComposeAppName(input.composeId)
+      const ref = await loadComposeRef(input.composeId)
       await dokployFetch('/api/compose.delete', {
         method: 'POST',
         body: JSON.stringify({
           composeId: input.composeId
         })
       })
-      const removedVolumeCount = await sweepDeletedComposes([input.composeId], [appName])
+      const removedVolumeCount = await sweepDeletedComposes([ref])
 
       return {
         success: true,
@@ -1235,6 +1269,30 @@ export const appRouter = router({
         removedContainerCount: removedContainers.length,
         removedVolumeCount: removedVolumes.length
       }
+    }),
+
+  // Run a compose's deployment again as it stands: the retry for an install that failed
+  redeployService: protectedProcedure
+    .input(z.object({
+      composeId: z.string()
+    }))
+    .mutation(async ({ input }) => {
+      const previous = await latestDeployment(input.composeId)
+      await dokployFetch('/api/compose.redeploy', {
+        method: 'POST',
+        body: JSON.stringify({ composeId: input.composeId })
+      })
+      // the UI waits for a deployment row other than this one: dokploy only writes it once the queued job starts
+      return { previousDeploymentId: previous?.deploymentId ?? null }
+    }),
+
+  /** The newest deployment row of each compose — present only once dokploy has started that
+   * deployment — for the UI to tell a queued retry or update from one that is under way. */
+  deploymentStates: protectedProcedure
+    .input(z.object({ composeIds: z.array(z.string()).min(1).max(50) }))
+    .query(async ({ input }) => {
+      const rows = await Promise.all(input.composeIds.map(async (composeId) => [composeId, (await latestDeployment(composeId))?.deploymentId ?? null] as const))
+      return Object.fromEntries(rows)
     }),
 
   // Stop a service
@@ -1841,13 +1899,6 @@ export const appRouter = router({
       }
     }),
 
-  /** Every release version per appId for one publisher — migrate page picks free versions from it. */
-  presetReleasesByAuthor: protectedProcedure
-    .input(z.object({ pubkey: z.string() }))
-    .query(async ({ input }): Promise<{ versionsByAppId: Record<string, string[]> }> => {
-      return { versionsByAppId: await getReleaseVersionsByAuthor(input.pubkey) }
-    }),
-
   /** Update check per deployed service (nostr-installed only; null = not nostr-installed). */
   checkPresetUpdates: protectedProcedure
     .input(z.object({ composeIds: z.array(z.string()) }))
@@ -1969,11 +2020,22 @@ export const appRouter = router({
         }),
       })
       await syncServiceDomains(input.composeId, resolved, newEnv, compose.domains ?? [])
+      const previous = await latestDeployment(input.composeId)
       await dokployFetch('/api/compose.redeploy', {
         method: 'POST',
         body: JSON.stringify({ composeId: input.composeId }),
       })
+      // the response must not wait on the deployment (the UI polls its status): once it has
+      // finished, the images the new version no longer uses are removed. Without a new compose
+      // file nothing was replaced, so the running one is what the deployment still uses.
+      const nextImageRefs = composeImageRefs(composeFile ?? compose.composeFile)
+      const replacedImages = composeImageRefs(compose.composeFile).filter((imageRef) => !nextImageRefs.includes(imageRef))
+      if (replacedImages.length > 0) {
+        removeReplacedImagesAfterDeploy(input.composeId, previous?.deploymentId ?? null, replacedImages).catch((err: unknown) => console.error(`image cleanup after update failed for ${input.composeId}:`, err))
+      }
+      // the UI waits for a deployment row other than this one: dokploy only writes it once the queued job starts
       return {
+        previousDeploymentId: previous?.deploymentId ?? null,
         success: true,
         version: update.newVersion,
         message: `Updated ${resolved.label} to ${update.newVersion} — redeploying (data volumes preserved).`,

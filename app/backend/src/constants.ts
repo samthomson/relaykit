@@ -57,3 +57,9 @@ export const BLOSSOM_SERVICES_TTL_MS = 60 * 1000
 
 /** Relay fan-out for the preset catalog is cached and only re-run on explicit refresh. */
 export const PRESET_CATALOG_TTL_MS = 5 * 60 * 1000
+
+/** How long a catalog relay has to finish answering one query. */
+export const PRESET_CATALOG_QUERY_TIMEOUT_MS = 10 * 1000
+
+/** A catalog relay that could not be read is asked again this soon; until then the last good catalog stands. */
+export const PRESET_CATALOG_RETRY_MS = 30 * 1000

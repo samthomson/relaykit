@@ -20,7 +20,7 @@ COPY app/package.json app/yarn.lock ./
 COPY app/shared/package.json ./shared/
 COPY app/shared/ui/package.json ./shared/ui/
 COPY app/apps/hello-world/package.json ./apps/hello-world/
-RUN yarn install --production --frozen-lockfile --network-timeout 600000 2>/dev/null || yarn install --production --network-timeout 600000
+RUN (yarn install --production --frozen-lockfile --network-timeout 600000 2>/dev/null || yarn install --production --network-timeout 600000) && rm -rf "$(yarn cache dir)"
 
 COPY app/shared ./shared
 COPY app/apps/hello-world/server ./apps/hello-world/server

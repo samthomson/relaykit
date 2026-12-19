@@ -284,6 +284,43 @@ export const isMajorBump = (a: string | null | undefined, b: string): boolean =>
   return !!a && majorOf(b) > majorOf(a)
 }
 
+/** A full x.y.z version inside an image tag, the part that stays put (`3.12.16-alpine`, `v1.2.3`). */
+const PINNED_VERSION_RE = /(^|[^0-9.])\d+\.\d+\.\d+/
+
+/** Every image reference in a compose file: its `image:` lines, as written. */
+export const composeImageRefs = (compose: string): string[] =>
+  [...compose.matchAll(/^[ \t]*image:[ \t]*["']?([^\s"'#]+)/gm)].map(([, imageRef]) => imageRef)
+
+const isPinnedImage = (imageRef: string): boolean => {
+  if (imageRef.includes('${')) return false
+  if (imageRef.includes('@sha256:')) return true
+  const lastSegment = imageRef.slice(imageRef.lastIndexOf('/') + 1)
+  return lastSegment.includes(':') && PINNED_VERSION_RE.test(lastSegment.slice(lastSegment.lastIndexOf(':') + 1))
+}
+
+/** A git build of the same source every time: a commit or a version tag. A local context (no URL)
+ * is built from the release's own files, so it is fixed as well. The reference sits on the `build:`
+ * line, or on the `context:` line of a long-form build. */
+const isPinnedBuild = (buildRef: string): boolean => {
+  if (buildRef.includes('${')) return false
+  if (!/^(https?:|git@|ssh:)/.test(buildRef)) return true
+  const pinnedTo = buildRef.split('#')[1]
+  return !!pinnedTo && (/^[0-9a-f]{7,40}$/.test(pinnedTo) || PINNED_VERSION_RE.test(pinnedTo))
+}
+
+/** The references in a compose that move on their own, so a version wouldn't always mean the
+ * same software: an image without a full version tag or a digest (`latest`, `master`, `alpine`,
+ * `3.12-alpine`, no tag), a git build not on a commit, and any env placeholder. Publishing
+ * refuses these. */
+export const unpinnedReferences = (compose: string): string[] => [
+  ...composeImageRefs(compose).filter((imageRef) => !isPinnedImage(imageRef)),
+  ...[...compose.matchAll(/^[ \t]*(?:build|context):[ \t]*["']?([^\s"']+)/gm)].map(([, buildRef]) => buildRef).filter((buildRef) => !isPinnedBuild(buildRef)),
+]
+
+/** What publishing says when a release still has moving references. */
+export const unpinnedRefusal = (refs: string[]): string =>
+  `pin these to a full version, a digest or a commit, so this version always means the same software: ${refs.join(', ')}`
+
 export const tagValue = (event: NostrEvent, name: string): string | null =>
   event.tags.find((t) => t[0] === name)?.[1] ?? null
 

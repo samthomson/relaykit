@@ -15,6 +15,11 @@ permissions:
 env:
   IMAGE_NAME: ghcr.io/${{ github.repository }}
 
+# one run at a time per ref: two overlapping runs could both find a version tag missing and both publish it
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -79,29 +84,55 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-  # every app/apps/<name>/Dockerfile is built into <image>-app-<name>
+  # every app/apps/<name>/Dockerfile is built into <image>-app-<name>, tagged with the app's version.
+  # a version is built once: one already on ghcr is kept and not built again
   apps:
     runs-on: ubuntu-latest
     outputs:
       apps: ${{ steps.list.outputs.apps }}
-      images: ${{ steps.list.outputs.images }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # the apps still to build: every one whose version tag is not on ghcr
       - name: List apps
         id: list
         run: |
-          {
-            echo "apps=$(ls -d app/apps/*/Dockerfile | cut -d/ -f3 | jq -R -s -c 'split("\n")[:-1]')"
-            echo "images<<IMAGES_EOF"
-            ls -d app/apps/*/Dockerfile | cut -d/ -f3 | sed "s|^|${IMAGE_NAME}-app-|"
-            echo "IMAGES_EOF"
-          } >> "$GITHUB_OUTPUT"
+          todo=""
+          for dockerfile in app/apps/*/Dockerfile; do
+            pkg="$(dirname "$dockerfile")/package.json"
+            version="$(jq -er .version "$pkg")" || { echo "::error file=$pkg::set a version: the app's image is tagged with it"; exit 1; }
+            [ "$version" != "0.0.0" ] || { echo "::error file=$pkg::set a real version: the app's image is tagged with it"; exit 1; }
+            app="$(basename "$(dirname "$dockerfile")")"
+            image="${IMAGE_NAME}-app-${app}"
+            # only a missing tag needs building; any other answer (auth, network) must not skip or risk a rebuild
+            if check="$(docker buildx imagetools inspect "${image}:${version}" 2>&1)"; then
+              echo "${app} ${version} is already published, keeping it"
+              continue
+            fi
+            case "${check}" in
+              *": not found") ;;
+              *) echo "::error::could not tell whether ${image}:${version} is published: ${check}"; exit 1 ;;
+            esac
+            todo="$todo $app"
+          done
+          echo "apps=$(printf '%s' "$todo" | jq -R -s -c 'split(" ") | map(select(length > 0))')" >> "$GITHUB_OUTPUT"
 
   # one job per app and platform, each on its platform's own runner (no emulation)
   build-apps:
     needs: apps
+    # an empty matrix fails the job, so skip it when every app's version is already published
+    if: needs.apps.outputs.apps != '[]'
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -155,11 +186,14 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # join each app's platform images into one multi-platform image, then tag it
+  # join each app's platform images into one multi-platform image, then tag it with the app's version
   merge-apps:
     needs: [apps, build-apps]
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
       - name: Download digests
         uses: actions/download-artifact@v4
         with:
@@ -177,26 +211,26 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Extract image metadata
-        id: meta
-        uses: docker/metadata-action@v5
-        with:
-          images: ${{ needs.apps.outputs.images }}
-          tags: |
-            type=raw,value=beta,enable=${{ github.ref_name == github.event.repository.default_branch || github.event_name == 'workflow_dispatch' }}
-            type=sha,format=short
-            type=raw,value=stable,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
-            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
-            type=ref,event=tag
-
-      - name: Create manifest lists and push
+      # a version is built once: a published version always means the same image, so shipping a
+      # change means bumping app/apps/<id>/package.json
+      - name: Tag each app with its version
         working-directory: ${{ runner.temp }}/digests
         run: |
           # each app's digests were uploaded as files named <app>/<digest>
-          echo "${{ steps.meta.outputs.tags }}" | while IFS= read -r image_and_tag; do
-            image="${image_and_tag%%:*}"
-            app="${image##*-app-}"
+          for dir in */; do
+            app="${dir%/}"
+            image="${IMAGE_NAME}-app-${app}"
+            version="$(jq -er .version "${{ github.workspace }}/app/apps/${app}/package.json")"
+            # only a missing tag may be published: any other failure to tell (auth, network) must not risk overwriting one
+            if check="$(docker buildx imagetools inspect "${image}:${version}" 2>&1)"; then
+              echo "${image}:${version} is already published, keeping it"
+              continue
+            fi
+            case "${check}" in
+              *": not found") ;;
+              *) echo "::error::could not tell whether ${image}:${version} is published: ${check}"; exit 1 ;;
+            esac
             refs=""
-            for digest in "$app"/*; do refs="$refs $image@sha256:${digest##*/}"; done
-            docker buildx imagetools create -t "$image_and_tag" $refs
+            for digest in "$app"/*; do refs="$refs ${image}@sha256:${digest##*/}"; done
+            docker buildx imagetools create -t "${image}:${version}" $refs
           done

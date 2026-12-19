@@ -11,7 +11,6 @@ import { AccountModal } from './components/AccountModal';
 import { NavServerSummary } from './components/NavServerSummary';
 import { DebugPage } from './pages/DebugPage';
 import { AppsPage } from './pages/AppsPage';
-import { MigrateAppsPage } from './pages/MigrateAppsPage';
 import { CreatePage } from './pages/CreatePage';
 import { SettingsPage } from './pages/SettingsPage';
 import { LoginScreen } from './pages/LoginScreen';
@@ -229,8 +228,6 @@ const App = () => {
             <Route path="/" element={<ServicesHomeRoute />} />
             <Route path="/debug" element={<DebugPage />} />
             <Route path="/apps" element={<AppsPage />} />
-            {/* TEMP: publishes the bundled apps as nostr events — remove once they are in the catalog */}
-            <Route path="/migrate-apps" element={<MigrateAppsPage />} />
             <Route path="/insights" element={<InsightsPage />} />
             <Route path="/create" element={<CreatePage />} />
             <Route path="/settings" element={<SettingsPage />} />
