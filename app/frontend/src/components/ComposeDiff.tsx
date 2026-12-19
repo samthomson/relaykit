@@ -94,10 +94,12 @@ const HIT_TINT = {
 } as const;
 
 const DiffCell = ({ row, counterpart }: { row: Row; counterpart: Row | null }) => {
-  // Paired del↔add lines get word-level accents; unpaired lines are one whole change.
+  // Paired del↔add lines get word-level accents; unpaired lines are one whole change. The running
+  // line is always the first argument, whichever side this cell is on.
+  const [oldLine, newLine] = row.kind === 'del' ? [row.text, counterpart?.text] : [counterpart?.text, row.text];
   const segments =
     counterpart && (row.kind === 'del' || row.kind === 'add') && counterpart.kind !== 'ctx'
-      ? lineSegments(row.text, counterpart.text, row.kind === 'del' ? 'old' : 'new')
+      ? lineSegments(oldLine, newLine, row.kind === 'del' ? 'old' : 'new')
       : [{ text: row.text, hit: false }];
   const prefix = row.kind === 'del' ? '-' : row.kind === 'add' ? '+' : ' ';
   return (
