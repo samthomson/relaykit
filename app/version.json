@@ -1,5 +1,5 @@
 {
-  "version": "1.2.0",
+  "version": "1.3.0",
   "dokployVersion": "0.31.0",
-  "notes": "the blossom explorer is a real file explorer for your blossom services: every file with search, sorting and paging, previews and details, upload and delete \u2014 in two tabs, your blossoms and other servers. service cards now show how many files and how much data each blossom holds."
+  "notes": "apps have their own page: install, update and uninstall them with one click, and publish your own from create. every service and app version is now tied to the exact software it shipped with."
 }
