@@ -9,7 +9,7 @@ export const EMBEDDED_BRIDGE = {
   /** App → dashboard: decrypt this NIP-04/NIP-44 ciphertext with the dashboard's signer. Replies with DECRYPT_RESULT. */
   DECRYPT_REQUEST: 'relaykit:decrypt',
   DECRYPT_RESULT: 'relaykit:decrypt:result',
-  /** App → dashboard: the session token + npub. Replies with EMBEDDED_BRIDGE.TOKEN_RESULT. */
+  /** App → dashboard: the session token + npub, and the dashboard's origin (where its `/trpc` answers). Replies with EMBEDDED_BRIDGE.TOKEN_RESULT. */
   TOKEN_REQUEST: 'relaykit:get-token',
   TOKEN_RESULT: 'relaykit:token',
   /** App → dashboard: who am I acting as. Replies with EMBEDDED_BRIDGE.IDENTITY_RESULT. */

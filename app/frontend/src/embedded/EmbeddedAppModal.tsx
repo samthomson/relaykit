@@ -1,10 +1,10 @@
 import { RubixLoader, RubixLoaderColor } from '@samthomson/rubix-loader'
-import { ActionIcon, Anchor, Box, Divider, Group, Modal, Text } from '@mantine/core'
+import { ActionIcon, Box, Divider, Group, Modal, Text } from '@mantine/core'
 import { IconChevronRight, IconExternalLink, IconInfoCircle, IconX } from '@tabler/icons-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { serviceTypeToRubixLoaderColor } from '../lib/serviceTypeColor'
 import { decryptWithExtension, signNostrEvent, getNostrPublicKey } from '../lib/nostr'
-import { EMBEDDED_BRIDGE, NIP98_KIND } from '../../../shared/embeddedBridge'
+import { EMBEDDED_BRIDGE, NIP98_KIND, type EmbeddedAppGrant } from '../../../shared/embeddedBridge'
 import { isRecord, isStringRows } from '../../../shared/guards'
 import { buildAppSrc, type LaunchableApp, type SignPolicy } from './registry'
 import { AppDetailsModal } from '../components/AppDetailsModal'
@@ -71,11 +71,63 @@ const signFor = async (event: unknown, policy: SignPolicy | undefined): Promise<
   }
 }
 
+/**
+ * The reply to one bridge request from an app, given what its release's grants buy: the lent
+ * session (with this dashboard's origin, where `/trpc` answers), who the user is, a decryption, a
+ * signature. Anything else, or anything not granted, is not answered at all.
+ */
+const answer = async (data: Record<string, unknown>, grants: EmbeddedAppGrant[]): Promise<Record<string, unknown> | null> => {
+  if (data.type === EMBEDDED_BRIDGE.TOKEN_REQUEST && grants.includes('session')) {
+    return { type: EMBEDDED_BRIDGE.TOKEN_RESULT, token: localStorage.getItem('relaykit_token'), npub: localStorage.getItem('relaykit_npub'), origin: window.location.origin }
+  }
+  if (data.type === EMBEDDED_BRIDGE.IDENTITY_REQUEST && grants.includes('identity')) {
+    try {
+      return { type: EMBEDDED_BRIDGE.IDENTITY_RESULT, pubkey: await getNostrPublicKey() }
+    } catch (error) {
+      return { type: EMBEDDED_BRIDGE.IDENTITY_RESULT, error: errorText(error) }
+    }
+  }
+  if (data.type === EMBEDDED_BRIDGE.DECRYPT_REQUEST && grants.includes('decrypt') && (data.nip === 'nip04' || data.nip === 'nip44') && typeof data.pubkey === 'string' && typeof data.ciphertext === 'string') {
+    try {
+      return { type: EMBEDDED_BRIDGE.DECRYPT_RESULT, id: data.id, plaintext: await decryptWithExtension(data.nip, data.pubkey, data.ciphertext) }
+    } catch (error) {
+      return { type: EMBEDDED_BRIDGE.DECRYPT_RESULT, id: data.id, error: errorText(error) }
+    }
+  }
+  if (data.type === EMBEDDED_BRIDGE.SIGN_REQUEST) return { type: EMBEDDED_BRIDGE.SIGN_RESULT, id: data.id, ...(await signFor(data.event, unionSignPolicy(grants))) }
+  return null
+}
+
+/**
+ * Tabs the dashboard popped an app out into. They ask the bridge like the modal's iframe does, but
+ * outlive it — a reloaded pop-out must still be lent the session with the modal long gone — so they
+ * are served here for as long as they stay open.
+ */
+const poppedOut: { win: Window; appOrigin: string; grants: EmbeddedAppGrant[] }[] = []
+let servingPoppedOut = false
+
+/** Opens an app in its own tab and keeps it on the bridge; the handle `window.open` returns is what identifies it. */
+const popOut = (src: string, app: LaunchableApp): void => {
+  const win = window.open(src, '_blank')
+  if (!win) return
+  for (let i = poppedOut.length - 1; i >= 0; i--) if (poppedOut[i].win.closed) poppedOut.splice(i, 1)
+  poppedOut.push({ win, appOrigin: new URL(src, window.location.href).origin, grants: app.grants })
+  if (servingPoppedOut) return
+  servingPoppedOut = true
+  window.addEventListener('message', async (event) => {
+    const opened = poppedOut.find((p) => p.win === event.source)
+    if (!opened || event.origin !== opened.appOrigin || !isRecord(event.data)) return
+    const payload = await answer(event.data, opened.grants)
+    if (payload) opened.win.postMessage(payload, opened.appOrigin)
+  })
+}
+
 export const EmbeddedAppModal = ({ app, context, presetId, onClose }: Props) => {
   const src = buildAppSrc(app, context)
   const [loaded, setLoaded] = useState(false)
   const iframeRef = useRef<HTMLIFrameElement>(null)
   const [detailsOpen, setDetailsOpen] = useState(false)
+  const openInNewTab = () => popOut(src, app)
   const color = useMemo(
     () => serviceTypeToRubixLoaderColor(app.serviceType ?? null, presetId),
     [app.serviceType, presetId],
@@ -86,39 +138,16 @@ export const EmbeddedAppModal = ({ app, context, presetId, onClose }: Props) => 
 
   // The bridge. An embedded app can't reach the user's session or extension by itself, so it asks
   // the dashboard: lend the session, say who the user is, sign an auth event. Exactly one sender
-  // is ever served — the iframe this modal rendered — so none of it can be talked out of this
-  // window by anything else. Everything the app gets is what its release's grants declared,
-  // nothing more.
+  // is served here — the iframe this modal rendered — so none of it can be talked out of this
+  // window by anything else; tabs popped out are served the same way by `popOut`. Everything an
+  // app gets is what its release's grants declared, nothing more.
   useEffect(() => {
     const appOrigin = new URL(src, window.location.href).origin
-    const maySession = app.grants.includes('session')
-    const mayIdentity = app.grants.includes('identity')
-    const mayDecrypt = app.grants.includes('decrypt')
-    const signPolicy = unionSignPolicy(app.grants)
     const onMessage = async (event: MessageEvent) => {
-      if (event.source === null || event.source !== iframeRef.current?.contentWindow) return
       // The app is pinned to the origin its URL was built from, as well as to being this modal's iframe.
-      if (event.origin !== appOrigin) return
-      const reply = (payload: Record<string, unknown>) => replyTo(event, payload, appOrigin)
-      const data: unknown = event.data
-      if (!isRecord(data)) return
-      if (data.type === EMBEDDED_BRIDGE.TOKEN_REQUEST && maySession) {
-        reply({ type: EMBEDDED_BRIDGE.TOKEN_RESULT, token: localStorage.getItem('relaykit_token'), npub: localStorage.getItem('relaykit_npub') })
-      } else if (data.type === EMBEDDED_BRIDGE.IDENTITY_REQUEST && mayIdentity) {
-        try {
-          reply({ type: EMBEDDED_BRIDGE.IDENTITY_RESULT, pubkey: await getNostrPublicKey() })
-        } catch (error) {
-          reply({ type: EMBEDDED_BRIDGE.IDENTITY_RESULT, error: errorText(error) })
-        }
-      } else if (data.type === EMBEDDED_BRIDGE.DECRYPT_REQUEST && mayDecrypt && (data.nip === 'nip04' || data.nip === 'nip44') && typeof data.pubkey === 'string' && typeof data.ciphertext === 'string') {
-        try {
-          reply({ type: EMBEDDED_BRIDGE.DECRYPT_RESULT, id: data.id, plaintext: await decryptWithExtension(data.nip, data.pubkey, data.ciphertext) })
-        } catch (error) {
-          reply({ type: EMBEDDED_BRIDGE.DECRYPT_RESULT, id: data.id, error: errorText(error) })
-        }
-      } else if (data.type === EMBEDDED_BRIDGE.SIGN_REQUEST) {
-        reply({ type: EMBEDDED_BRIDGE.SIGN_RESULT, id: data.id, ...(await signFor(data.event, signPolicy)) })
-      }
+      if (event.source !== iframeRef.current?.contentWindow || event.origin !== appOrigin || !isRecord(event.data)) return
+      const payload = await answer(event.data, app.grants)
+      if (payload) replyTo(event, payload, appOrigin)
     }
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
@@ -180,11 +209,9 @@ export const EmbeddedAppModal = ({ app, context, presetId, onClose }: Props) => 
               <IconInfoCircle size={18} />
             </ActionIcon>
             {/* The app in its own tab: a full page on the app's origin, with the user's extension. */}
-            <Anchor href={src} target="_blank" rel="noreferrer">
-              <ActionIcon variant="subtle" color="gray" size="lg" aria-label="open in new tab" radius={0}>
-                <IconExternalLink size={16} />
-              </ActionIcon>
-            </Anchor>
+            <ActionIcon variant="subtle" color="gray" size="lg" onClick={openInNewTab} aria-label="open in new tab" radius={0}>
+              <IconExternalLink size={16} />
+            </ActionIcon>
             <ActionIcon variant="subtle" color="gray" size="lg" onClick={onClose} aria-label="close" radius={0}>
               <IconX size={18} />
             </ActionIcon>

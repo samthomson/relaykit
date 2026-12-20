@@ -1,5 +1,5 @@
 {
-  "version": "1.3.2",
+  "version": "1.3.3",
   "dokployVersion": "0.31.0",
-  "notes": "services installed from a preset that is no longer published are flagged \"preset unavailable\" instead of shown as broken, and keep their real status. their menu now opens config and logs."
+  "notes": "the blossom explorer lists your files again (\"data\" on a blossom had stopped working), in the dashboard and in its own tab."
 }

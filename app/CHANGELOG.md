@@ -1,5 +1,8 @@
 # changelog
 
+## 1.3.3 — 2026-12-20
+the blossom explorer could no longer list your files once apps moved to their own address: it was asking relaykit at its own address instead of the dashboard's. the dashboard now tells an app where relaykit answers, and an app opened in its own tab is lent the session like an embedded one. the app's half of the fix is the blossom explorer's 1.0.1 release.
+
 ## 1.3.2 — 2026-12-20
 a service installed from a preset that is no longer in the catalog is flagged "preset unavailable" (no longer a red "misconfigured" error) and shows its real status, since nothing is wrong with the service itself. its card stays dimmed as before, but its menu is live and now carries config, so details and logs are reachable.
 

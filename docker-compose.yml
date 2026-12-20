@@ -158,6 +158,9 @@ services:
       - dev_nm_hello_world:/app/apps/hello-world/node_modules
       - dev_nm_notif_hub:/app/apps/notif-hub/node_modules
       - relaykit_data:/app/.relaykit
+      # the dashboard is served over https in dev, as in prod (apps only call https addresses):
+      # the local dev cert from scripts/gen-dev-certs.sh
+      - ./dev-certs:/dev-certs:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
     networks:
       - default

@@ -11,14 +11,14 @@ import { EMBEDDED_BRIDGE } from '../../../../shared/embeddedBridge'
 import { isRecord } from '../../../../shared/guards'
 
 /**
- * Access to the relaykit backend. Inside the dashboard the session lives in the parent
- * window's localStorage (a different origin in dev), so the app asks the parent for it once
- * at boot. Opened as its own tab it reads the same localStorage directly — which only holds
- * a session when the app is served from the relaykit origin (production).
+ * Access to the relaykit backend. An app is never on the dashboard's origin (its own port, or
+ * its own domain), so it can neither read the dashboard's session nor reach `/trpc` by a relative
+ * path. It asks the dashboard window that launched it — the one embedding it, or the one that
+ * opened its tab — which lends the session together with its own origin, where `/trpc` answers.
  *
  * Calls use the tRPC v10 HTTP batch wire format (what the dashboard itself sends):
- * GET  /trpc/<proc>?batch=1&input={"0":<input>}
- * POST /trpc/<proc>?batch=1  body {"0":<input>}
+ * GET  <dashboard origin>/trpc/<proc>?batch=1&input={"0":<input>}
+ * POST <dashboard origin>/trpc/<proc>?batch=1  body {"0":<input>}
  * response: [{"result":{"data":…}} | {"error":{…}}]
  * Response shapes are the contracts in shared/blossom.ts (served by the backend proxy).
  */
@@ -42,16 +42,16 @@ export interface RelaykitSession {
   token: string
   /** The dashboard user's pubkey, as the dashboard stores it (hex or npub); null if absent. */
   pubkey: string | null
+  /** The dashboard's origin: where its `/trpc` answers. */
+  origin: string
 }
 
 let sessionPromise: Promise<RelaykitSession> | null = null
 
 const requestSession = async (): Promise<RelaykitSession> => {
-  if (window.parent === window) {
-    const token = localStorage.getItem('relaykit_token')
-    if (!token) throw new Error('not signed in to relaykit')
-    return { token, pubkey: localStorage.getItem('relaykit_npub') }
-  }
+  // The dashboard window that launched this app: the one embedding it, else the one that opened its tab.
+  const dashboard = window.parent !== window ? window.parent : window.opener
+  if (!dashboard) throw new Error('not signed in to relaykit')
 
   const { promise, resolve, reject } = Promise.withResolvers<RelaykitSession>()
   const timer = setTimeout(() => {
@@ -60,20 +60,20 @@ const requestSession = async (): Promise<RelaykitSession> => {
   }, 5000)
 
   const onMessage = (event: MessageEvent) => {
-    // Only the window that embedded this app may answer.
-    if (event.source !== window.parent) return
+    // Only the window that launched this app may answer.
+    if (event.source !== dashboard) return
     const data: unknown = event.data
     if (!isRecord(data) || data.type !== EMBEDDED_BRIDGE.TOKEN_RESULT) return
     clearTimeout(timer)
     cleanup()
-    if (typeof data.token === 'string' && data.token) {
-      resolve({ token: data.token, pubkey: typeof data.npub === 'string' ? data.npub : null })
+    if (typeof data.token === 'string' && data.token && typeof data.origin === 'string' && data.origin) {
+      resolve({ token: data.token, pubkey: typeof data.npub === 'string' ? data.npub : null, origin: data.origin })
     } else reject(new Error('relaykit returned no session token'))
   }
 
   const cleanup = () => window.removeEventListener('message', onMessage)
   window.addEventListener('message', onMessage)
-  window.parent.postMessage({ type: EMBEDDED_BRIDGE.TOKEN_REQUEST }, '*')
+  dashboard.postMessage({ type: EMBEDDED_BRIDGE.TOKEN_REQUEST }, '*')
   return promise
 }
 
@@ -87,18 +87,18 @@ export const getRelaykitSession = (): Promise<RelaykitSession> => {
   return sessionPromise
 }
 
-const trpcCall = async <T,>(procedure: string, input: unknown, token: string, method: 'GET' | 'POST'): Promise<T> => {
+const trpcCall = async <T,>(procedure: string, input: unknown, session: RelaykitSession, method: 'GET' | 'POST'): Promise<T> => {
   const batchBody = JSON.stringify({ 0: input })
   const url = method === 'GET'
-    ? `/trpc/${procedure}?batch=1&input=${encodeURIComponent(batchBody)}`
-    : `/trpc/${procedure}?batch=1`
+    ? `${session.origin}/trpc/${procedure}?batch=1&input=${encodeURIComponent(batchBody)}`
+    : `${session.origin}/trpc/${procedure}?batch=1`
 
   let response: Response
   try {
     response = await fetch(url, {
       method,
       headers: {
-        Authorization: `Bearer ${token}`,
+        Authorization: `Bearer ${session.token}`,
         ...(method === 'POST' ? { 'content-type': 'application/json' } : {}),
       },
       body: method === 'POST' ? batchBody : undefined,
@@ -136,12 +136,12 @@ const pubkeyHex = (pubkey: string | null): string | null => {
   }
 }
 
-const buildApi = (token: string): RelaykitApi => ({
-  services: () => trpcCall('blossomServices', {}, token, 'GET'),
-  summaries: (composeIds, fresh) => trpcCall('blossomSummaries', { composeIds, fresh }, token, 'GET'),
-  content: (input) => trpcCall('blossomContent', input, token, 'GET'),
-  blobDetail: (composeId, sha256) => trpcCall('blossomBlobDetail', { composeId, sha256 }, token, 'GET'),
-  deleteBlob: (composeId, sha256) => trpcCall('blossomDeleteBlob', { composeId, sha256 }, token, 'POST'),
+const buildApi = (session: RelaykitSession): RelaykitApi => ({
+  services: () => trpcCall('blossomServices', {}, session, 'GET'),
+  summaries: (composeIds, fresh) => trpcCall('blossomSummaries', { composeIds, fresh }, session, 'GET'),
+  content: (input) => trpcCall('blossomContent', input, session, 'GET'),
+  blobDetail: (composeId, sha256) => trpcCall('blossomBlobDetail', { composeId, sha256 }, session, 'GET'),
+  deleteBlob: (composeId, sha256) => trpcCall('blossomDeleteBlob', { composeId, sha256 }, session, 'POST'),
 })
 
 export type RelaykitApiState =
@@ -159,8 +159,8 @@ export const RelaykitApiProvider = ({ children }: { children: React.ReactNode })
     let mounted = true
     const load = async () => {
       try {
-        const { token, pubkey } = await getRelaykitSession()
-        if (mounted) setState({ status: 'ready', api: buildApi(token), myPubkey: pubkeyHex(pubkey) })
+        const session = await getRelaykitSession()
+        if (mounted) setState({ status: 'ready', api: buildApi(session), myPubkey: pubkeyHex(session.pubkey) })
       } catch (error) {
         if (mounted) setState({ status: 'error', error: error instanceof Error ? error.message : String(error) })
       }

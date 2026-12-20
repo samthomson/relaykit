@@ -77,7 +77,7 @@ relaykit/
 **Dev:** Everything runs in Docker
 - `docker compose --profile dev up --build`
 - Dokploy: http://localhost:3020
-- RelayKit Frontend: http://localhost:25173
+- RelayKit Frontend: https://localhost:25173
 - RelayKit Backend: http://localhost:4000
 
 **Quick Start**
@@ -101,14 +101,14 @@ Run these commands from the project directory (the folder containing `docker-com
    In the same project directory:
    `docker compose --profile dev up`
    
-   Wait until the containers are up (Dokploy at http://localhost:3020, RelayKit at http://localhost:25173).
+   Wait until the containers are up (Dokploy at http://localhost:3020, RelayKit at https://localhost:25173).
 
 4. **Run the setup script**  
    Still in the project directory. Replace `npub1your...` with your real Nostr public key (the same one you’ll use to log in):
    ```bash
    OWNER_NPUB=npub1your... ADMIN_PASSWORD=your_secure_password ./scripts/setup-relaykit-auth.sh
    ```
-   This creates a Dokploy admin account, gets an API key, and writes it to the RelayKit container. After it succeeds, reload RelayKit in your browser (default `http://localhost:25173`) and sign in with your Nostr extension (Alby, nos2x, etc.).
+   This creates a Dokploy admin account, gets an API key, and writes it to the RelayKit container. After it succeeds, reload RelayKit in your browser (default `https://localhost:25173`) and sign in with your Nostr extension (Alby, nos2x, etc.).
 
 5. **If step 4 fails** (e.g. “Registration failed” because Dokploy already has an admin): log in to Dokploy, go to Settings → Profile → API/CLI, create an API key, then in the project directory run (paste your key in place of `PASTE_THE_KEY_HERE`):
    ```bash
