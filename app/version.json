@@ -1,5 +1,5 @@
 {
-  "version": "1.3.0",
+  "version": "1.3.1",
   "dokployVersion": "0.31.0",
-  "notes": "apps have their own page: install, update and uninstall them with one click, and publish your own from create. every service and app version is now tied to the exact software it shipped with."
+  "notes": "services flagged as misconfigured open again, so their config and logs stay reachable, and say why they are flagged."
 }

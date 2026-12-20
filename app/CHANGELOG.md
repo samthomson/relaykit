@@ -1,7 +1,10 @@
 # changelog
 
+## 1.3.1 — 2026-12-20
+a service whose preset can't be found opens as normal again, with config, logs and actions reachable, and says why it is flagged. strfry relays get their own colour and sort correctly when adding a service.
+
 ## 1.3.0 — 2026-12-20
-apps are catalog presets now: each app (explorers, pulse, hello world) is its own versioned nostr release you install and update from the apps page — same events, signing and update flow as services, just with an interface attached. apps install with one click (no domains needed) and each runs on its own address, kept apart from the dashboard and from other apps: they only get what their release explicitly grants them. an install shows its progress, a failed one shows why and can be retried, and an update shows what changes before you apply it. every service and app release is now pinned to the exact software it shipped with, so a version always means the same thing. a service whose preset can't be found says why and stays open for logs.
+apps are catalog presets now: each app (explorers, pulse, hello world) is its own versioned nostr release you install and update from the apps page — same events, signing and update flow as services, just with an interface attached. apps install with one click (no domains needed) and each runs on its own address, kept apart from the dashboard and from other apps: they only get what their release explicitly grants them. an install shows its progress, a failed one shows why and can be retried, and an update shows what changes before you apply it. every service and app release is now pinned to the exact software it shipped with, so a version always means the same thing.
 
 ## 1.2.0 — 2026-12-09
 the blossom explorer is a real file explorer now, styled like the rest of relaykit. two tabs: your blossoms (every file on services you deploy here — search, sort, paging, owner filter, preview, delete, upload, no password or login) and other servers (verify any file by hash or link, plus your own files where that server lists them). the server picker is shared with the relay explorer, and service cards show the file count and size each blossom holds.
