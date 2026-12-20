@@ -250,11 +250,11 @@ const ServiceDetailsInfo = (props: ServiceDetailsContentProps) => {
       {service.brokenPreset && (
         <DetailBlock label="Status">
           <Stack gap={6}>
-            <Badge color="red" variant="filled" w="fit-content">misconfigured service</Badge>
+            <Badge color="orange" variant="light" w="fit-content">preset unavailable</Badge>
             <Text size="xs" c="dimmed" style={monoBreakable}>
               {service.brokenPresetReason || 'Preset metadata is missing for this service.'}
             </Text>
-            <Text size="xs" c="dimmed">Delete and recreate this service with the current preset.</Text>
+            <Text size="xs" c="dimmed">Its config can't be edited and it gets no updates. Delete and recreate it with the current preset.</Text>
           </Stack>
         </DetailBlock>
       )}

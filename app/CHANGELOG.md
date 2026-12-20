@@ -1,5 +1,8 @@
 # changelog
 
+## 1.3.2 — 2026-12-20
+a service installed from a preset that is no longer in the catalog is flagged "preset unavailable" (no longer a red "misconfigured" error) and shows its real status, since nothing is wrong with the service itself. its card stays dimmed as before, but its menu is live and now carries config, so details and logs are reachable.
+
 ## 1.3.1 — 2026-12-20
 a service whose preset can't be found opens as normal again, with config, logs and actions reachable, and says why it is flagged. strfry relays get their own colour and sort correctly when adding a service.
 

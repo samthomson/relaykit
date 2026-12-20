@@ -1096,18 +1096,27 @@ export const appRouter = router({
           const compose = await dokployFetch(`/api/compose.one?composeId=${composeSummary.composeId}`)
           const presetId = compose.description
           if (!presetId) throw new Error(`Service ${compose.name} has no preset ID`)
+          let runtimeStatus = compose.composeStatus === 'done' ? 'running' : compose.composeStatus
+          if (compose.composeStatus === 'done' && runningProjects) {
+            const appName = String(compose.appName || '').trim()
+            if (appName) {
+              runtimeStatus = runningProjects.has(appName) ? 'running' : 'stopped'
+            }
+          }
           let presetData: PresetMetadata
           try {
             presetData = await getPresetMetadata(presetId, parseServiceEnvVarsString(compose.env))
           } catch (error: any) {
-            const brokenReason = `Missing preset metadata for "${presetId}": ${error?.message || 'unknown'}`
-            console.warn(`Marking compose ${compose.composeId} (${compose.name}) as broken: ${brokenReason}`)
+            // Nothing is wrong with the service: it carries the same status rule as any other. Only its
+            // link to a preset is gone, so config editing and updates are off for it.
+            const brokenReason = error?.message || 'unknown error'
+            console.warn(`Preset unavailable for compose ${compose.composeId} (${compose.name}), preset "${presetId}": ${brokenReason}`)
             services.push({
               composeId: compose.composeId,
               name: compose.name,
               presetId,
-              serviceType: `misconfigured (${presetId})`,
-              status: 'error',
+              serviceType: `${presetId} (preset unavailable)`,
+              status: String(runtimeStatus).toLowerCase(),
               createdAt: compose.createdAt,
               hostname: compose.domains?.[0]?.host || 'No hostname configured',
               domains: compose.domains || [],
@@ -1131,13 +1140,6 @@ export const appRouter = router({
           if (!presetData.label) throw new Error(`Preset ${presetId} has no label`)
           const envVars = parseServiceEnvVarsString(compose.env)
           
-          let runtimeStatus = compose.composeStatus === 'done' ? 'running' : compose.composeStatus
-          if (compose.composeStatus === 'done' && runningProjects) {
-            const appName = String(compose.appName || '').trim()
-            if (appName) {
-              runtimeStatus = runningProjects.has(appName) ? 'running' : 'stopped'
-            }
-          }
           const deploymentStatus = String(compose.composeStatus || '').toLowerCase()
           const domainKey = presetData.domainConfigKey ?? 'RELAY_HOST'
           const hostname =
