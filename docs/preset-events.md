@@ -30,8 +30,8 @@ underlying runtime, for ecosystem tools). Our catalog filters on the precise one
   "created_at": 1771990000,
   "kind": 30063,
   "tags": [
-    ["d", "stirfry@1.0.0"],
-    ["i", "stirfry"],
+    ["d", "strfry@1.0.0"],
+    ["i", "strfry"],
     ["version", "1.0.0"],
     ["c", "stable"],
     ["f", "relaykit"]
@@ -61,8 +61,8 @@ underlying runtime, for ecosystem tools). Our catalog filters on the precise one
   "created_at": 1772099000,
   "kind": 30063,
   "tags": [
-    ["d", "stirfry@1.1.0"],
-    ["i", "stirfry"],
+    ["d", "strfry@1.1.0"],
+    ["i", "strfry"],
     ["version", "1.1.0"],
     ["c", "stable"],
     ["f", "relaykit"]
@@ -86,7 +86,7 @@ underlying runtime, for ecosystem tools). Our catalog filters on the precise one
   "created_at": 1772100000,
   "kind": 32267,
   "tags": [
-    ["d", "stirfry"],
+    ["d", "strfry"],
     ["name", "Strfry Relay"],
     ["f", "relaykit"]
     ["f", "docker-compose"]
@@ -114,13 +114,13 @@ underlying runtime, for ecosystem tools). Our catalog filters on the precise one
 | `e` | our extension: id (+ relay hint) of the current 30063 release → O(1) update check. Spec clients ignore it and derive latest from `{#i}` + `version`. |
 
 ```
-32267 (stirfry) ◀── i ── 30063 stirfry@1.1.0   30063 stirfry@1.0.0   (siblings, not a chain)
+32267 (strfry) ◀── i ── 30063 strfry@1.1.0   30063 strfry@1.0.0   (siblings, not a chain)
 ```
 
 ## Queries
 
 - catalog: `{kinds:[32267], "#f":["relaykit"]}` — relays from the instance's local setting ∪ defaults
-- versions: `{kinds:[30063], authors:[pk], "#i":["stirfry"]}`
+- versions: `{kinds:[30063], authors:[pk], "#i":["strfry"]}`
 - update check: fetch the 32267 → its `e` ≠ installed event id → fetch only that release. Fallback: the `{#i}` query above.
 
 ## Install record (existing construct: the dokploy compose row)

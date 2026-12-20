@@ -8,7 +8,7 @@ const NOTIF_HUB = '#8F2E44';
 
 /** Preset folder id (`metadata.id`) → cube color. New relays: add a row here. */
 const RELAY_PRESET_RUBIX: Partial<Record<string, RubixColor>> = {
-  stirfry: RubixLoaderColor.Strfry,
+  strfry: RubixLoaderColor.Strfry,
   'nostr-rs-relay': RubixLoaderColor.NostrRs,
   chapar: RubixLoaderColor.Chapar,
 };

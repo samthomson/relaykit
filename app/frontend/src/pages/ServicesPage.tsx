@@ -98,7 +98,7 @@ const ServiceTypeIcon = ({ service, size, marginRight }: { service: any; size: n
   if (!service.icon) return null;
   const accent = serviceTypeToRubixLoaderColor(service.type, service.presetId);
   const tip = service.brokenPreset
-    ? 'misconfigured service'
+    ? String(service.brokenPresetReason || 'misconfigured service')
     : String(service.serviceType || service.type || 'service');
   return (
     <Tooltip label={tip} withArrow>
@@ -588,8 +588,9 @@ const ServiceCard = ({
 
   const statusColor = statusNorm === 'running' ? 'green' : statusNorm === 'error' ? 'red' : 'gray';
   const isBrokenPreset = !!service.brokenPreset;
+  // the card stays fully usable (details, logs, manage menu): what needs preset metadata is already
+  // switched off by canEditConfig, and hiding the reason behind a dead card helps nobody
   const brokenCardStyle = isBrokenPreset ? { background: 'rgba(255, 59, 48, 0.06)' } : undefined;
-  const brokenContentStyle = isBrokenPreset ? { opacity: 0.35, pointerEvents: 'none' as const } : undefined;
   const brokenOverlay = isBrokenPreset ? (
     <Box
       style={{
@@ -739,7 +740,7 @@ const ServiceCard = ({
               }
         }
       >
-        {brokenOverlay}
+        {!showDetails && brokenOverlay}
         {showDetails ? (
           <>
             <Group justify="space-between" align="center" wrap="nowrap" gap="sm" style={{ minHeight: INLINE_TITLE_ROW_H }}>
@@ -747,7 +748,7 @@ const ServiceCard = ({
                 align="center"
                 gap="xs"
                 wrap="nowrap"
-                style={{ minWidth: 0, flex: 1, minHeight: INLINE_TITLE_ROW_H, ...brokenContentStyle }}
+                style={{ minWidth: 0, flex: 1, minHeight: INLINE_TITLE_ROW_H }}
               >
                 <ServiceTypeIcon service={service} size={20} marginRight={6} />
                 <ServiceHostTitleView
@@ -787,7 +788,7 @@ const ServiceCard = ({
                 <CogMenu showLabel items={manageItems} />
               </Box>
             </Group>
-            <Stack mt="md" style={brokenContentStyle}>
+            <Stack mt="md">
               <ServiceDetailsContent {...detailsContentProps} />
             </Stack>
           </>
@@ -795,7 +796,7 @@ const ServiceCard = ({
           <>
             <Stack gap="sm">
               <Group justify="space-between" align="flex-start" wrap="nowrap" gap="xs">
-                <Group align="flex-start" gap={6} style={{ minWidth: 0, flex: 1, ...brokenContentStyle }}>
+                <Group align="flex-start" gap={6} style={{ minWidth: 0, flex: 1 }}>
                   <ServiceTypeIcon service={service} size={20} />
                   <Stack gap={6} style={{ minWidth: 0, flex: 1 }}>
                     {isEditing && domain ? (
@@ -878,7 +879,7 @@ const ServiceCard = ({
                         </Group>
                       </Stack>
                     )}
-                    <Stack gap={6} style={{ minWidth: 0, ...(brokenContentStyle ?? {}) }}>
+                    <Stack gap={6} style={{ minWidth: 0 }}>
                       {domain ? (
                         <Stack gap={4} style={{ minWidth: 0 }}>
                           <Group gap={6} wrap="nowrap" align="center" style={{ minWidth: 0, width: '100%' }}>
