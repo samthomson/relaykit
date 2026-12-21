@@ -968,16 +968,14 @@ const ServiceCard = ({
                           </Button>
                         )}
                         {domain && service.type === SERVICE_TYPE.BLOSSOM && blossomApp?.origin && (
-                          <Button
-                            size="xs"
-                            variant="light"
+                          <DropdownButton
                             color="relaykit"
-                            onClick={() => setShowBlossomExplorer(true)}
-                            rightSection={<IconExternalLink size={12} />}
-                            style={{ flexShrink: 0 }}
+                            onPrimaryClick={() => setShowBlossomExplorer(true)}
+                            items={[{ id: 'admin', label: 'admin console', href: `${httpsUrl}/admin` }]}
+                            buttonProps={{ style: { flexShrink: 0 }, rightSection: <IconExternalLink size={12} /> }}
                           >
                             data
-                          </Button>
+                          </DropdownButton>
                         )}
                         {domain && isNpanelType(service.type) && nsiteApp?.origin && (
                           <Button

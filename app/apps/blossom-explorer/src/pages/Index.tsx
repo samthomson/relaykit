@@ -23,6 +23,7 @@ import {
 } from '@mantine/core'
 import {
   IconDatabase,
+  IconExternalLink,
   IconFile,
   IconPhoto,
   IconPlayerPlay,
@@ -308,6 +309,21 @@ const Explorer = ({ composeId, serverUrl }: { composeId: string; serverUrl: stri
         >
           <IconRefresh size={14} />
         </ActionIcon>
+        {/* The server's own console (rules, users, reports) — outside this explorer; it asks for the dashboard password set in the service config. */}
+        <Tooltip label="open this server's admin console" withArrow>
+          <ActionIcon
+            size={30}
+            variant="light"
+            color="gray"
+            component="a"
+            href={`${normalizeServerUrl(serverUrl)}/admin`}
+            target="_blank"
+            rel="noreferrer"
+            aria-label="admin console"
+          >
+            <IconExternalLink size={14} />
+          </ActionIcon>
+        </Tooltip>
       </Toolbar>
 
       <Group gap="lg" wrap="wrap" c="dimmed">

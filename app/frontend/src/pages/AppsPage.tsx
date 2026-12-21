@@ -274,20 +274,33 @@ export const AppsPage = () => {
     });
   };
 
-  /** an app that is only in the catalog: nothing is installed, so its dev server stands in for it */
-  const openDevServer = (entry: CatalogEntry) => {
-    if (!appDevOrigin(entry.id)) return;
-    setLaunch({
-      app: {
-        id: entry.id,
-        label: entry.label,
-        serviceType: entry.type ?? null,
-        contextKeys: entry.app?.contextKeys ?? [],
-        grants: parseGrants(entry.app?.grants),
-        publisherNpub: entry.publisherNpub,
-      },
-    });
+  /** the local source of a repo app (dev only): its vite dev server, launched with the context keys and grants given */
+  const openDevServer = (app: LaunchableApp) => {
+    if (!appDevOrigin(app.id)) return;
+    setLaunch({ app });
   };
+
+  /** an app that is only in the catalog: nothing is installed, so its dev server stands in for it */
+  const openCatalogDevServer = (entry: CatalogEntry) =>
+    openDevServer({
+      id: entry.id,
+      label: entry.label,
+      serviceType: entry.type ?? null,
+      contextKeys: entry.app?.contextKeys ?? [],
+      grants: parseGrants(entry.app?.grants),
+      publisherNpub: entry.publisherNpub,
+    });
+
+  /** an installed app's next version, tried before it is published: its dev server, under the grants this install was given */
+  const openInstalledDevServer = (app: InstalledApp, label: string) =>
+    openDevServer({
+      id: app.id,
+      label,
+      serviceType: app.type ?? null,
+      contextKeys: app.contextKeys,
+      grants: app.grants,
+      publisherNpub: app.publisherNpub,
+    });
 
   const install = async (entry: CatalogEntry, config: Record<string, string>) => {
     const key = catalogKey(entry.publisherNpub, entry.id);
@@ -541,6 +554,11 @@ export const AppsPage = () => {
                         <Button size="sm" variant="light" color="relaykit" disabled={!openable} onClick={() => openInstalled(installed, label)}>
                           open
                         </Button>
+                        {appDevOrigin(installed.id) && (
+                          <Button size="sm" variant="subtle" color="gray" onClick={() => openInstalledDevServer(installed, label)}>
+                            open dev server
+                          </Button>
+                        )}
                         {installed.state === 'failed' && (
                           <Button size="sm" variant="outline" color="relaykit" onClick={() => void retry(installed)}>
                             retry
@@ -607,7 +625,7 @@ export const AppsPage = () => {
                       install
                     </Button>
                     {appDevOrigin(entry.id) && (
-                      <Button size="sm" variant="subtle" color="gray" onClick={() => openDevServer(entry)}>
+                      <Button size="sm" variant="subtle" color="gray" onClick={() => openCatalogDevServer(entry)}>
                         open dev server
                       </Button>
                     )}

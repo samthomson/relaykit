@@ -1,5 +1,8 @@
 # changelog
 
+## 1.3.4 — 2026-12-21
+the "data" button on a blossom is a split button now: clicking it opens the blossom explorer as before, and the arrow next to it links to the server's own admin console.
+
 ## 1.3.3 — 2026-12-20
 the blossom explorer could no longer list your files once apps moved to their own address: it was asking relaykit at its own address instead of the dashboard's. the dashboard now tells an app where relaykit answers, and an app opened in its own tab is lent the session like an embedded one. the app's half of the fix is the blossom explorer's 1.0.1 release.
 
