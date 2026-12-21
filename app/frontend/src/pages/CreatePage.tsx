@@ -69,7 +69,7 @@ export const CreatePage = () => {
   const [domainConfigKey, setDomainConfigKey] = useState('');
   const [extraDomains, setExtraDomains] = useState<PresetExtraDomain[]>([]);
   const [version, setVersion] = useState('1.0.0');
-  const [notes, setNotes] = useState('initial release');
+  const [notes, setNotes] = useState('');
   const [catalogPresets, setCatalogPresets] = useState<PrefillPreset[]>([]);
   const [fixedAppId, setFixedAppId] = useState<string | null>(null);
   const [deploying, setDeploying] = useState(false);
@@ -142,6 +142,7 @@ const prefillFrom = async (eventId: string) => {
         .filter(([file]) => file !== 'docker-compose.yml')
         .map(([name, content]) => ({ name, content })),
     );
+    setNotes('');
     setVersion(bumpPatch(release.version));
     toast.success(`loaded ${catalogPreset.id} v${release.version} — publishing creates v${bumpPatch(release.version)}`);
   } catch (e: unknown) {
@@ -174,6 +175,10 @@ const prefillFrom = async (eventId: string) => {
   const publish = async () => {
     if (!isValidPresetVersion(version)) {
       toast.error('version must be X.Y.Z (e.g. 1.2.0)');
+      return;
+    }
+    if (!notes.trim()) {
+      toast.error('write the changelog first: it is what users see when they update');
       return;
     }
     const unpinned = [compose, ...extraFiles.filter((f) => /\.ya?ml$/.test(f.name.trim())).map((f) => f.content)].flatMap(unpinnedReferences);
@@ -578,6 +583,7 @@ const prefillFrom = async (eventId: string) => {
           <Textarea
             label="changelog"
             description="what changed in this version — shown to users when they update"
+            withAsterisk
             autosize
             minRows={2}
             value={notes}
@@ -587,7 +593,7 @@ const prefillFrom = async (eventId: string) => {
             <Button variant="outline" color="relaykit" disabled={!formValid} loading={deploying} onClick={() => void deployTest()}>
               deploy &amp; test here
             </Button>
-            <Button color="relaykit" disabled={!formValid || !isValidPresetVersion(version)} loading={publishing} onClick={() => void publish()}>
+            <Button color="relaykit" disabled={!formValid || !isValidPresetVersion(version) || !notes.trim()} loading={publishing} onClick={() => void publish()}>
               publish to nostr
             </Button>
           </Group>
