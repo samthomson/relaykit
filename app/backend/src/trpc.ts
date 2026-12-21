@@ -1497,21 +1497,12 @@ export const appRouter = router({
       }
       await syncServiceDomains(input.composeId, preset, envVars, compose.domains ?? [])
 
+      const env = stringifyEnvVars(envVars)
       // Re-push the current preset compose so redeploys pick up compose fixes (image/caddy changes) without
       // recreating the service. Skips when no release files exist (custom services: env-only update) or the
       // deploy suffix can't be recovered (avoids orphaning data volumes).
       const template = preset.files?.['docker-compose.yml']
       const composeFile = template ? await renderComposeTemplateForUpdate(template, compose.composeFile) : null
-      // A service deployed before presets were nostr events carries no install record, so it shows no version and
-      // is never told about new releases. The compose re-pushed here is this release's, which makes the service an
-      // install of it: record that, so from here on it is updated like any other.
-      if (composeFile && preset.source && !envVars[PRESET_ENV_KEYS.eventId]) {
-        envVars[PRESET_ENV_KEYS.pubkey] = preset.source.pubkey
-        envVars[PRESET_ENV_KEYS.appId] = preset.source.appId
-        envVars[PRESET_ENV_KEYS.eventId] = preset.source.eventId
-        envVars[PRESET_ENV_KEYS.version] = preset.source.version
-      }
-      const env = stringifyEnvVars(envVars)
       await dokployFetch('/api/compose.update', {
         method: 'POST',
         body: JSON.stringify({
