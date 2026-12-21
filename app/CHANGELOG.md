@@ -1,5 +1,8 @@
 # changelog
 
+## 1.3.5 — 2026-12-21
+services created before presets were published to nostr now count as installs of their preset once they're redeployed: they show their version and are told about updates like any other service.
+
 ## 1.3.4 — 2026-12-21
 the "data" button on a blossom is a split button now: clicking it opens the blossom explorer as before, and the arrow next to it links to the server's own admin console.
 
