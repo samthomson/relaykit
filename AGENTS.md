@@ -9,8 +9,8 @@
 - **Never tell a user to run preparatory commands before the installer.** If the script fails on a fresh box, the fix goes into the script (and is verified against a fresh-server simulation), not into manual instructions.
 
 # TOP PRIORITY: RESPONSE LENGTH (NON-NEGOTIABLE)
-- Answer in ONE sentence unless absolutely unavoidable; the ideal answer to "how do I run X" is the single command.
-- Keep responses very short by default: 1-4 sentences.
+- **Hard rule: 1–3 sentences per question, maximum.** Longer only when the user explicitly asks for more in that message. This overrides every other length guideline below.
+- The ideal answer to "how do I run X" is the single command.
 - Do not restate the question.
 - When answering multiple questions in one message, start each answer with a short one-sentence summary of the question it answers — **written first, before the answer body**. This is NOT optional at any reply length or question count — it outranks the brevity rules, and long/many-question replies are exactly where it must not be dropped. Do not substitute the question's numbering for the summary.
 - Prefer direct yes/no + one-line reason when possible.
