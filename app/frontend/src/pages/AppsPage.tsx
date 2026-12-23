@@ -536,7 +536,7 @@ export const AppsPage = () => {
                         ) : (
                           <>
                             {installed.version && <Badge variant="light" color="gray" size="xs">v{installed.version}</Badge>}
-                            {hasUpdate && <Badge variant="light" color="orange" size="xs">update available</Badge>}
+                            {hasUpdate && <Badge variant="light" color="orange" size="xs">{presetUpdateLabel(installed.version, updates[installed.composeId]?.newVersion ?? '?')}</Badge>}
                           </>
                         )}
                       </Group>
@@ -566,7 +566,7 @@ export const AppsPage = () => {
                         )}
                         {hasUpdate && installed.state === 'running' && (
                           <Button size="sm" variant="outline" color="relaykit" onClick={() => setUpdating({ appId: entry?.id ?? installed.id, composeId: installed.composeId })}>
-                            update
+                            review update
                           </Button>
                         )}
                         <Button size="sm" variant="subtle" color="gray" onClick={() => setUninstalling({ label, composeId: installed.composeId })}>

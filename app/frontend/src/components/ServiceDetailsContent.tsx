@@ -1170,9 +1170,9 @@ const ServiceDetailsPresetInfo = ({
         </Text>
       ) : (
         <>
-          <Text size="xs" c="dimmed">config values are kept · data volumes preserved · domains re-synced</Text>
+          <Text size="xs" c="dimmed">config values are kept · data volumes preserved · domains re-synced · the service restarts</Text>
           <Group justify="flex-end">
-            <Button color="relaykit" loading={applying} onClick={() => void applyUpdate()}>update + redeploy</Button>
+            <Button color="relaykit" loading={applying} onClick={() => void applyUpdate()}>apply update</Button>
           </Group>
         </>
       )}

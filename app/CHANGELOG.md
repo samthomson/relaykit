@@ -1,5 +1,8 @@
 # changelog
 
+## 1.3.7 — 2026-12-23
+updates read the same everywhere now: the badge shows the version you would get, and you see the changelog before anything is applied.
+
 ## 1.3.6 — 2026-12-23
 toast text can be selected and copied, and a blossom running an older server now says so on its card.
 

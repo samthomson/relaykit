@@ -121,7 +121,7 @@ export const RelaykitVersionPanel = () => {
               </Badge>
             ) : check.updateAvailable ? (
               <Badge size="xs" variant="light" color="green" leftSection={<IconArrowUp size={10} />}>
-                update
+                update → v{check.latest?.version}
               </Badge>
             ) : null}
           </Group>
@@ -196,7 +196,7 @@ export const RelaykitVersionPanel = () => {
                     <IconArrowUp size={14} />
                     <Text size="sm" fw={600}>v{check.latest.version}</Text>
                   </Group>
-                  <Button size="xs" onClick={startUpdate}>update</Button>
+                  <Button size="xs" onClick={startUpdate}>apply update</Button>
                 </Group>
                 {check.latest.notes ? (
                   <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>{check.latest.notes}</Text>
