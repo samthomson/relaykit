@@ -25,19 +25,18 @@ An app's release lives in the repo next to its code: `app/apps/<id>/preset.json`
 1. Test it through "open dev server" first.
 2. Start the release from `app/`: `yarn release-app <id> <patch|minor|major> --notes "what changed"`. It bumps the version, writes the changelog entry, and checks that CI will accept the files.
 3. Commit and push to master. CI validates the release, builds `ghcr.io/samthomson/relaykit-app-<id>:<version>` (a version is built exactly once), and writes the unsigned release to the `releases` branch (build output, like the images; never committed to master).
-4. Sign it on the publish page, https://samt.st/relaykit/publish/ (GitHub Pages serving `docs/` on master); the Actions run links to it. `yarn publish-page` (from `app/`) opens the same page on localhost instead. It lists every built release that is not on nostr yet, with its notes and its compose change; "sign and publish" uses your browser extension. CI never holds a key.
+4. Sign it on the publish page, https://samt.st/relaykit/publish/ (GitHub Pages serving `docs/` on master); when CI has written a release, the Actions run links to it. `yarn publish-page` (from `app/`) opens the same page on localhost instead. The page lists every built release that is not on nostr yet, with its notes and its compose change; "sign and publish" signs with your browser extension. CI never holds a key.
 5. Check it before anyone updates: apps page → the installed app shows the update → "review update". The diff must show the image line change.
 6. "apply update", then "open". Dev first, then prod.
 
 To change what an app ships without touching its code (compose, config fields, catalog listing), edit `app/apps/<id>/preset.json` and release a new version the same way: a version always means one image and one release payload.
-
 
 ## Releasing a service
 
 1. If the service builds from your own repo (blossom → `bs-dokploy`, grasp → `grasp-dokploy`), commit and push there first and note the commit sha.
 2. Create page → "prefill from existing" → the service. Bump `version`, change the compose or config, write the `changelog`, then "publish to nostr".
 3. Every image and build must be pinned: a full version tag or a digest (`name:1.2.3`, `name@sha256:…`), and a git build at a commit or a version tag (`…git#<sha>`). Publishing refuses anything that moves (`latest`, `master`, `alpine`).
-4. Service cards show "update available"; "update + redeploy" applies it and keeps the data.
+4. Service cards show "update → v<version>"; "apply update" applies it and keeps the data.
 
 ## Releasing relaykit
 
