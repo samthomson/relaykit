@@ -5,7 +5,7 @@ Three different things get versioned, each in its own place. Check which one you
 | | what it is | where its version lives | how it reaches users |
 |---|---|---|---|
 | relaykit | the dashboard + backend | `app/version.json` | CI moves the `beta` image tag on every push to master; `scripts/release.sh` cuts a stable release |
-| app | a preset with a UI, code in `app/apps/<id>` (the explorers, hello world, notif-hub) | `app/apps/<id>/package.json` → image `ghcr.io/samthomson/relaykit-app-<id>:<version>` | a nostr release published from the create page; users update on the apps page |
+| app | a preset with a UI, code in `app/apps/<id>` (the explorers, hello world, notif-hub) | `app/apps/<id>/package.json` → image `ghcr.io/samthomson/relaykit-app-<id>:<version>` | CI builds the image and writes the release from the app's own files; the publisher signs it on the publish page; users update on the apps page |
 | service | a preset without a UI (strfry, blossom, nostr-rs-relay, grasp, chapar, npanel) | only in its nostr release | a nostr release published from the create page; users update from the service card |
 
 A nostr release is the version users see. An image version only says which build it is. The two must agree: a release's compose has to point at the image of the same version.
@@ -20,17 +20,17 @@ A version is a one-off. CI never rebuilds a version that exists, and the create 
 
 ## Releasing an app
 
-1. Test it through "open dev server" first.
-2. Bump `version` in `app/apps/<id>/package.json`. CI builds a version exactly once, so any code change after a version is built needs a new version.
-3. Commit, push to master, and wait for the "Build and Push RelayKit Image" run to go green. It publishes `ghcr.io/samthomson/relaykit-app-<id>:<version>`. A manual run on a branch builds app images too.
-4. Create page → "prefill from existing" → the app. The form loads the *previous* release, so there are three edits to make:
-   - `version`: the new version, the same number as in package.json. The form leaves it empty; type the number you built.
-   - the compose `image:` line: `ghcr.io/samthomson/relaykit-app-<id>:<version>`
-   - `changelog`: what changed; it is shown in the update dialog
+An app's release lives in the repo next to its code: `app/apps/<id>/preset.json` (everything the release event carries: the compose, the config fields, the catalog listing), `package.json` (the version) and `CHANGELOG.md` (the notes). CI builds the image and writes the release from these files, so a version, an image tag and a changelog can never disagree.
 
-   Then "publish to nostr" (your extension signs it).
-5. Check it before anyone updates: apps page → the installed app shows "update available" → "update". The diff must show the image line change. If it does not, the compose is wrong: bump package.json, let CI build, and publish that new version with the image line fixed.
+1. Test it through "open dev server" first.
+2. Start the release from `app/`: `yarn release-app <id> <patch|minor|major> --notes "what changed"`. It bumps the version, writes the changelog entry, and checks that CI will accept the files.
+3. Commit and push to master. CI validates the release, builds `ghcr.io/samthomson/relaykit-app-<id>:<version>` (a version is built exactly once), and writes the unsigned release to the `releases` branch (build output, like the images; never committed to master).
+4. Sign it on the publish page, https://samt.st/relaykit/publish/ (GitHub Pages serving `docs/` on master); the Actions run links to it. `yarn publish-page` (from `app/`) opens the same page on localhost instead. It lists every built release that is not on nostr yet, with its notes and its compose change; "sign and publish" uses your browser extension. CI never holds a key.
+5. Check it before anyone updates: apps page → the installed app shows the update → "review update". The diff must show the image line change.
 6. "apply update", then "open". Dev first, then prod.
+
+To change what an app ships without touching its code (compose, config fields, catalog listing), edit `app/apps/<id>/preset.json` and release a new version the same way: a version always means one image and one release payload.
+
 
 ## Releasing a service
 

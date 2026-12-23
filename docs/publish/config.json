@@ -1,0 +1,9 @@
+{
+  "pageUrl": "https://samt.st/relaykit/publish/",
+  "publisherNpub": "npub1yzfm42rzr3dj2h50flpvdl0uzrv22kv2y4ghve804w5xqu6lzqcqkyfxu5",
+  "relays": [
+    "wss://relay.relayk.it"
+  ],
+  "repo": "samthomson/relaykit",
+  "branch": "releases"
+}

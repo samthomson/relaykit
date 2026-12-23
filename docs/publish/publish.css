@@ -1,0 +1,21 @@
+:root { color-scheme: light dark; font: 15px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; }
+body { margin: 0 auto; max-width: 64rem; padding: 1.5rem 1rem 4rem; }
+h1 { font-size: 1.25rem; margin: 0 0 0.5rem; }
+h2 { font-size: 1rem; margin: 0; }
+header p { margin: 0.35rem 0; }
+.status { color: color-mix(in srgb, currentColor 60%, transparent); font-size: 0.85rem; }
+code { font-size: 0.85em; }
+.release { border: 1px solid color-mix(in srgb, currentColor 25%, transparent); padding: 1rem; margin: 1rem 0; }
+.release.done { opacity: 0.6; }
+.release > header { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; flex-wrap: wrap; }
+.meta { color: color-mix(in srgb, currentColor 60%, transparent); font-size: 0.8rem; }
+pre { background: color-mix(in srgb, currentColor 7%, transparent); padding: 0.6rem; overflow-x: auto; font-size: 0.8rem; margin: 0.5rem 0; }
+.diff { white-space: pre; }
+.diff .add { color: #1a7f37; }
+.diff .del { color: #cf222e; }
+details { margin: 0.6rem 0; }
+summary { cursor: pointer; font-size: 0.85rem; }
+button { font: inherit; padding: 0.45rem 0.9rem; cursor: pointer; }
+button:disabled { cursor: not-allowed; opacity: 0.5; }
+.error { color: #cf222e; }
+.ok { color: #1a7f37; }

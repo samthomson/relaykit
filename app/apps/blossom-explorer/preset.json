@@ -1,0 +1,29 @@
+{
+  "listing": {
+    "name": "blossom explorer",
+    "type": "blossom",
+    "summary": "browse and verify blossom blobs",
+    "description": "",
+    "emoji": "🌸",
+    "repository": "https://github.com/samthomson/relaykit"
+  },
+  "release": {
+    "internalPort": 80,
+    "serviceName": "blossom-explorer",
+    "config": [],
+    "app": {
+      "contextKeys": [
+        "server",
+        "serviceId",
+        "standalone",
+        "session"
+      ],
+      "grants": [
+        "session",
+        "identity",
+        "bud11"
+      ]
+    }
+  },
+  "compose": "# Path-routed on the app's own port (one per app, from the block relaykit reserves — its own origin): /apps/blossom-explorer → this container (prefix stripped). No domain needed.\nservices:\n  blossom-explorer:\n    image: ghcr.io/samthomson/relaykit-app-blossom-explorer:{{VERSION}}\n    restart: unless-stopped\n    expose:\n      - \"80\"\n    networks:\n      - dokploy-network\n    labels:\n      - traefik.enable=true\n      - traefik.http.routers.relaykit_app_blossom_explorer_{{DEPLOY_SUFFIX}}.rule=PathPrefix(`/apps/blossom-explorer`)\n      - traefik.http.routers.relaykit_app_blossom_explorer_{{DEPLOY_SUFFIX}}.priority=200\n      - traefik.http.routers.relaykit_app_blossom_explorer_{{DEPLOY_SUFFIX}}.entrypoints=${RELAYKIT_APP_ENTRYPOINT}\n      - traefik.http.routers.relaykit_app_blossom_explorer_{{DEPLOY_SUFFIX}}.tls.certresolver=letsencrypt\n      - traefik.http.middlewares.relaykit_app_blossom_explorer_{{DEPLOY_SUFFIX}}_strip.stripprefix.prefixes=/apps/blossom-explorer\n      - traefik.http.routers.relaykit_app_blossom_explorer_{{DEPLOY_SUFFIX}}.middlewares=relaykit_app_blossom_explorer_{{DEPLOY_SUFFIX}}_strip\n      - traefik.http.services.relaykit_app_blossom_explorer_{{DEPLOY_SUFFIX}}.loadbalancer.server.port=80\n\nnetworks:\n  dokploy-network:\n    external: true\n"
+}

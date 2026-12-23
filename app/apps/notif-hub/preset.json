@@ -1,0 +1,53 @@
+{
+  "listing": {
+    "name": "pulse",
+    "type": "tools",
+    "summary": "push notifications for your nostr",
+    "description": "A notification hub with rules, device registration and a self-hosted ntfy push channel.",
+    "repository": "https://github.com/samthomson/relaykit"
+  },
+  "release": {
+    "internalPort": 3200,
+    "serviceName": "notif-hub",
+    "config": [
+      {
+        "id": "NOTIF_DOMAIN",
+        "name": "pulse domain",
+        "type": "domain",
+        "subdomain": "notifs",
+        "required": true,
+        "description": "public domain for this notification hub; open it on your phone and add it to your home screen to receive pushes. identity, relays and notification rules are set in the app itself.",
+        "placeholder": "notifs.example.com"
+      },
+      {
+        "id": "NTFY_DOMAIN",
+        "name": "ntfy domain",
+        "type": "domain",
+        "subdomain": "ntfy",
+        "required": true,
+        "description": "domain for the bundled ntfy server — the google-free push channel. the ntfy app on android/grapheneos connects here directly, no play services involved.",
+        "placeholder": "ntfy.example.com"
+      }
+    ],
+    "domainConfigKey": "NOTIF_DOMAIN",
+    "extraDomains": [
+      {
+        "configKey": "NTFY_DOMAIN",
+        "serviceName": "ntfy",
+        "internalPort": 80
+      }
+    ],
+    "app": {
+      "contextKeys": [
+        "npub",
+        "relays",
+        "standalone",
+        "session"
+      ],
+      "grants": [
+        "nip98"
+      ]
+    }
+  },
+  "compose": "# Routing is configured via Dokploy's Domains API (domain.create), not Traefik labels in this file.\n# Service must be on dokploy-network so Traefik can reach it (Dokploy requirement).\n#\n# Image is published by .github/workflows/image.yml on push to master. For local dev, build the\n# same tag from your checkout and compose will use it without pulling:\n#   docker build -t ghcr.io/samthomson/relaykit-notif-hub:latest -f app/apps/notif-hub/Dockerfile .\nservices:\n  notif-hub:\n    image: ghcr.io/samthomson/relaykit-app-notif-hub:{{VERSION}}\n    # :latest moves on every master push; without this, redeploys reuse the stale local image.\n    # local dev (locally built tag): set NOTIF_HUB_PULL_POLICY=missing so the local build is used.\n    pull_policy: ${NOTIF_HUB_PULL_POLICY:-always}\n    restart: unless-stopped\n    environment:\n      # vapid contact subject for web push; push services reject bogus TLDs (apple: 403 BadJwtToken)\n      VAPID_SUBJECT: https://${NOTIF_DOMAIN}\n      # the bundled ntfy server below is the default delivery server for the ntfy channel\n      NTFY_DEFAULT_SERVER: https://${NTFY_DOMAIN}\n    volumes:\n      # holds config, rules, devices, vapid keys, and the notification log\n      - notif_hub_data_{{DEPLOY_SUFFIX}}:/data\n    expose:\n      - \"3200\"\n    networks:\n      - dokploy-network\n\n  # Self-hosted ntfy: the google-free push channel. The ntfy android app holds its own\n  # connection to this server, so pushes work on grapheneos without any play services.\n  ntfy:\n    image: binwiederhier/ntfy:v2.38.4\n    pull_policy: always\n    command: serve\n    restart: unless-stopped\n    environment:\n      NTFY_BASE_URL: https://${NTFY_DOMAIN}\n      NTFY_BEHIND_PROXY: \"true\"\n      # cache lets subscribers catch up on messages published while they were offline\n      NTFY_CACHE_FILE: /var/cache/ntfy/cache.db\n    volumes:\n      - ntfy_cache_{{DEPLOY_SUFFIX}}:/var/cache/ntfy\n    expose:\n      - \"80\"\n    networks:\n      - dokploy-network\n\nvolumes:\n  notif_hub_data_{{DEPLOY_SUFFIX}}:\n  ntfy_cache_{{DEPLOY_SUFFIX}}:\n\nnetworks:\n  dokploy-network:\n    external: true\n"
+}

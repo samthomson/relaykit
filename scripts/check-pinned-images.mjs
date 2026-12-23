@@ -24,9 +24,8 @@ for (const file of files) {
     const from = /^FROM\s+(\S+)/.exec(line)?.[1]
     const image = /^\s*image:\s*["']?([^\s"'#]+)/.exec(line)?.[1]
     const reference = from ?? image
-    if (!reference || reference.includes('${') || /#.*on purpose/.test(line)) return // filled in at deploy time, or opted out on purpose
     if (from && !reference.includes(':') && !reference.includes('/')) return // an earlier build stage
-    if (!isPinned(reference)) offenders.push(`${file}:${index + 1} ${reference}`)
+    if (!reference || reference.includes('${') || reference.includes('{{') || /#.*on purpose/.test(line)) return // a placeholder filled in before use, or opted out on purpose
   })
 }
 

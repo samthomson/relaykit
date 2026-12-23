@@ -1,0 +1,23 @@
+{
+  "listing": {
+    "name": "hello world",
+    "type": "tools",
+    "summary": "the smallest relaykit app",
+    "description": "A minimal sample: shows the context relaykit hands an app. The starting point for building your own.",
+    "repository": "https://github.com/samthomson/relaykit"
+  },
+  "release": {
+    "internalPort": 3100,
+    "serviceName": "hello-world",
+    "config": [],
+    "app": {
+      "contextKeys": [
+        "relays",
+        "npub",
+        "standalone",
+        "session"
+      ]
+    }
+  },
+  "compose": "# Path-routed on the app's own port (one per app, from the block relaykit reserves — its own origin): /apps/hello-world → this container (prefix stripped). No domain needed.\nservices:\n  hello-world:\n    image: ghcr.io/samthomson/relaykit-app-hello-world:{{VERSION}}\n    restart: unless-stopped\n    volumes:\n      - hello_world_{{DEPLOY_SUFFIX}}:/data\n    expose:\n      - \"3100\"\n    networks:\n      - dokploy-network\n    labels:\n      - traefik.enable=true\n      - traefik.http.routers.relaykit_app_hello_world_{{DEPLOY_SUFFIX}}.rule=PathPrefix(`/apps/hello-world`)\n      - traefik.http.routers.relaykit_app_hello_world_{{DEPLOY_SUFFIX}}.priority=200\n      - traefik.http.routers.relaykit_app_hello_world_{{DEPLOY_SUFFIX}}.entrypoints=${RELAYKIT_APP_ENTRYPOINT}\n      - traefik.http.routers.relaykit_app_hello_world_{{DEPLOY_SUFFIX}}.tls.certresolver=letsencrypt\n      - traefik.http.middlewares.relaykit_app_hello_world_{{DEPLOY_SUFFIX}}_strip.stripprefix.prefixes=/apps/hello-world\n      - traefik.http.routers.relaykit_app_hello_world_{{DEPLOY_SUFFIX}}.middlewares=relaykit_app_hello_world_{{DEPLOY_SUFFIX}}_strip\n      - traefik.http.services.relaykit_app_hello_world_{{DEPLOY_SUFFIX}}.loadbalancer.server.port=3100\n\nvolumes:\n  hello_world_{{DEPLOY_SUFFIX}}:\n\nnetworks:\n  dokploy-network:\n    external: true\n"
+}

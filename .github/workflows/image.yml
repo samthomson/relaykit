@@ -132,6 +132,16 @@ jobs:
           done
           echo "apps=$(printf '%s' "$todo" | jq -R -s -c 'split(" ") | map(select(length > 0))')" >> "$GITHUB_OUTPUT"
 
+      # a release is written from the app's own files (preset/, package.json, CHANGELOG.md), so they must be
+      # complete before anything is built
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Validate the releases to be built
+        run: for app in $(echo "${{ steps.list.outputs.apps }}" | jq -r '.[]'); do npx --yes tsx@4.21.0 scripts/write-release-file.ts "$app" --check; done
+
   # one job per app and platform, each on its platform's own runner (no emulation)
   build-apps:
     needs: apps
@@ -194,6 +204,9 @@ jobs:
   merge-apps:
     needs: [apps, build-apps]
     runs-on: ubuntu-latest
+    # the unsigned releases of the apps just built are pushed to the `releases` branch for the publish page
+    permissions:
+      contents: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -237,4 +250,32 @@ jobs:
             refs=""
             for digest in "$app"/*; do refs="$refs ${image}@sha256:${digest##*/}"; done
             docker buildx imagetools create -t "${image}:${version}" $refs
+            echo "${app}" >> "${{ runner.temp }}/tagged"
           done
+
+      # the unsigned release of each app just published, from the app's own files. They are build output, like
+      # the images, so they go to the `releases` branch, never to master. The publisher signs them on the
+      # publish page (docs/publish); CI never holds a key.
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Write the releases of the apps just published
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -f "${{ runner.temp }}/tagged" ] || { echo "no app was published in this run"; exit 0; }
+          out="${{ runner.temp }}/releases"
+          repository="https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git"
+          mkdir -p "$out"
+          git clone --quiet --depth 1 --branch releases "$repository" "$out" 2>/dev/null || git init --quiet "$out"
+          for app in $(cat "${{ runner.temp }}/tagged"); do npx --yes tsx@4.21.0 scripts/write-release-file.ts "$app" --out "$out"; done
+          cd "$out"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit --quiet -m "releases built by CI" || { echo "nothing new to write"; exit 0; }
+          git remote add origin "$repository" 2>/dev/null || git remote set-url origin "$repository"
+          git push --quiet origin HEAD:releases
+          echo "Unsigned releases are waiting for your signature: $(jq -r .pageUrl "${{ github.workspace }}/docs/publish/config.json")" >> "${GITHUB_STEP_SUMMARY}"

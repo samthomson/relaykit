@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>relaykit · publish releases</title>
+  <link rel="stylesheet" href="./publish.css" />
+</head>
+<body>
+  <header>
+    <h1>publish releases</h1>
+    <p>
+      Releases CI built from this repo and that nobody has signed yet. Signing is done by your browser
+      extension; this page never sees a key.
+    </p>
+    <p id="signer" class="status"></p>
+  </header>
+  <main id="releases"><p class="status">loading…</p></main>
+  <footer>
+    <p class="status">publisher <code id="publisher"></code> · relays <code id="relays"></code></p>
+  </footer>
+  <script type="module" src="./publish.js"></script>
+</body>
+</html>

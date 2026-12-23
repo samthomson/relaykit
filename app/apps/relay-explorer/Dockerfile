@@ -1,5 +1,5 @@
 # Static bundle for the relay-explorer app — built with its default /apps/relay-explorer/ base: assets stay under the path-routed prefix.
-FROM node:22-alpine AS builder
+FROM node:22.24.0-alpine AS builder
 
 WORKDIR /build
 
@@ -23,7 +23,7 @@ COPY app/shared ./shared
 COPY app/apps/relay-explorer ./apps/relay-explorer
 RUN cd apps/relay-explorer && yarn build
 
-FROM nginx:alpine
+FROM nginx:1.31.11-alpine
 
 COPY --from=builder /build/apps/relay-explorer/dist /usr/share/nginx/html
 COPY app/apps/static-app.nginx.conf /etc/nginx/conf.d/default.conf
