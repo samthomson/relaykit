@@ -1,4 +1,4 @@
-FROM node:22-alpine AS builder
+FROM node:22.24.0-alpine AS builder
 
 WORKDIR /build
 
@@ -21,7 +21,7 @@ COPY app/frontend ./frontend
 COPY app/shared ./shared
 RUN cd frontend && yarn build
 
-FROM node:22-alpine
+FROM node:22.24.0-alpine
 
 # Playwright/Chromium are required in prod for setup automation.
 RUN apk add --no-cache \

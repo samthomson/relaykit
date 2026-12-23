@@ -25,7 +25,7 @@ x-traefik:
 services:
   # Common services (always included)
   dokploy-postgres:
-    image: postgres:16-alpine
+    image: postgres:16-alpine  # moves within 16.x on purpose: a database should take its patch updates
     restart: unless-stopped
     ports:
       - "5432:5432"
@@ -109,7 +109,7 @@ services:
   # Caddy - dev only (HTTPS termination with local certs)
   caddy:
     profiles: ["dev"]
-    image: caddy:alpine
+    image: caddy:2.11.9-alpine
     restart: unless-stopped
     ports:
       - "80:80"
