@@ -3,6 +3,7 @@ import { BLOSSOM_SERVICES_TTL_MS, BLOSSOM_SUMMARY_TTL_MS, COMPOSE_PROJECT_LABEL 
 import { dockerSocketGetJson } from './dockerSocket'
 import { dokployFetch, loadCompose, loadComposeAppName, parseServiceEnvVarsString, type DokployProjectSummary } from './dokploy'
 import { formatBytesRounded } from '../../shared/format'
+import { BLOSSOM_SERVER_TOO_OLD } from '../../shared/blossom'
 import type { ServiceFact } from '../../shared/serviceFacts'
 import type {
   BlossomBlobDetail,
@@ -135,6 +136,10 @@ const adminRequest = async <T>(conn: BlossomAdminConnection, path: string, metho
     throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: `Blossom server unreachable: ${reason}` })
   }
 
+  // Both routes exist on every server the explorer supports (6.5+): a 404 on them means an older server.
+  if (response.status === 404 && (path === '/summary' || path.startsWith('/content'))) {
+    throw new TRPCError({ code: 'NOT_FOUND', message: BLOSSOM_SERVER_TOO_OLD })
+  }
   if (!response.ok) {
     const detail = await upstreamDetail(response)
     const code = response.status === 401 ? 'UNAUTHORIZED'
@@ -225,7 +230,9 @@ const blossomFact = (result: BlossomServiceSummary): ServiceFact =>
         label: `Files stored on this blossom: ${result.summary.blobCount} (${formatBytesRounded(result.summary.totalSize)})`,
         value: `${result.summary.blobCount} files · ${formatBytesRounded(result.summary.totalSize)}`,
       }
-    : { kind: 'unavailable', label: 'files', reason: result.error }
+    : result.error === BLOSSOM_SERVER_TOO_OLD
+      ? { kind: 'unavailable', label: 'files', text: 'server needs an update', reason: result.error }
+      : { kind: 'unavailable', label: 'files', reason: result.error }
 
 /** Card facts for whichever of `composeIds` are blossoms; every other service gets no entry. */
 export const getBlossomFacts = async (composeIds: string[]): Promise<Record<string, ServiceFact[]>> =>

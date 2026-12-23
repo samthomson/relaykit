@@ -6,6 +6,14 @@
  * the BUD-02 blob descriptor. Shared by the backend proxy procedures and the explorer app.
  */
 
+/**
+ * What every surface says when a blossom's server predates the admin read API (older than 6.5): the explorer and
+ * the card's file count both get a 404 there, and this is the one sentence that explains it. The backend raises
+ * it verbatim as the error and the apps compare against it, so it has to be the same string everywhere.
+ */
+export const BLOSSOM_SERVER_TOO_OLD = 'this blossom runs a server older than 6.5, which the explorer needs. update the service from its card, and its files show up here'
+
+
 // ---------------------------------------------------------------------------
 // Admin API (GET/DELETE /admin/api/... on a relaykit-deployed blossom server)
 // ---------------------------------------------------------------------------

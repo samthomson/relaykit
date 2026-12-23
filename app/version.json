@@ -1,5 +1,5 @@
 {
-  "version": "1.3.4",
+  "version": "1.3.5",
   "dokployVersion": "0.31.0",
-  "notes": "the \"data\" button on a blossom now also links to the server's own admin console: click the button for your files, the arrow next to it for the console."
+  "notes": "a blossom running an older server now says so in one line, on its card and in the explorer, instead of showing errors. toast text can be selected and copied."
 }

@@ -5,4 +5,4 @@
 export type ServiceFact =
   | { kind: 'metric'; label: string; value: string }
   /** The service has this fact but it couldn't be read; `reason` is shown on hover. */
-  | { kind: 'unavailable'; label: string; reason: string }
+  | { kind: 'unavailable'; label: string; reason: string; /** The whole line, when "<label> unavailable" is not the wording for it. */ text?: string }

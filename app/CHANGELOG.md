@@ -1,5 +1,8 @@
 # changelog
 
+## 1.3.5 — 2026-12-22
+a blossom running an older server now says so in one line, on its card and in the explorer, instead of showing errors. toast text can be selected and copied.
+
 ## 1.3.4 — 2026-12-21
 the "data" button on a blossom is a split button now: clicking it opens the blossom explorer as before, and the arrow next to it links to the server's own admin console.
 
