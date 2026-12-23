@@ -10,6 +10,12 @@ body {
 .rk-toast {
   border-radius: 0 !important;
   border: 1px solid var(--mantine-color-relaykit-6) !important;
+  /* sonner makes toasts unselectable; error text here is meant to be copied */
+  user-select: text !important;
+}
+
+.rk-toast * {
+  user-select: text !important;
 }
 
 .rk-toast-icon {

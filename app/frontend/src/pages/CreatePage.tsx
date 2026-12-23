@@ -143,8 +143,8 @@ const prefillFrom = async (eventId: string) => {
         .map(([name, content]) => ({ name, content })),
     );
     setNotes('');
-    setVersion(bumpPatch(release.version));
-    toast.success(`loaded ${catalogPreset.id} v${release.version} — publishing creates v${bumpPatch(release.version)}`);
+    setVersion(''); // left empty on purpose: the version is a decision, not a guess
+    toast.success(`loaded ${catalogPreset.id} v${release.version} — set the version of the new release`);
   } catch (e: unknown) {
     toast.error(`prefill failed: ${e instanceof Error ? e.message : String(e)}`);
   }

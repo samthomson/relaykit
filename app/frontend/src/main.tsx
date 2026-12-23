@@ -34,6 +34,16 @@ const ToastRubixIcon = ({ color, speed = 0.9 }: { color: string; speed?: number 
   </div>
 );
 
+/**
+ * A press on a toast's text is for selecting and copying it. Sonner would read that drag as a swipe and dismiss
+ * the toast on release, so the press never reaches it; a swipe that starts on the icon or the border still dismisses.
+ */
+const keepToastTextSelectable = (event: PointerEvent): void => {
+  const target = event.target
+  if (target instanceof Element && target.closest('[data-sonner-toast] [data-content]')) event.stopPropagation()
+}
+document.addEventListener('pointerdown', keepToastTextSelectable, true)
+
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <MantineProvider theme={theme} defaultColorScheme="auto">

@@ -447,7 +447,7 @@ const FactMetric = ({ fact }: { fact: ServiceFact }) =>
     ? <InlineMetric label={fact.label} value={fact.value} icon={<IconFiles size={12} />} />
     : (
       <Tooltip label={fact.reason} withArrow>
-        <Text size="xs" c="red" fw={500} lh={1.1} style={{ whiteSpace: 'nowrap' }}>{fact.label} unavailable</Text>
+        <Text size="xs" c="red" fw={500} lh={1.1} style={{ whiteSpace: 'nowrap' }}>{fact.text ?? `${fact.label} unavailable`}</Text>
       </Tooltip>
     );
 

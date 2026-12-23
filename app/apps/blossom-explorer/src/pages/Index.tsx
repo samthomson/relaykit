@@ -56,7 +56,7 @@ import {
   type ExplorerQuery,
   type ExplorerRow,
 } from '@/hooks/useBlossom'
-import { BLOSSOM_CONTENT_SORT_COLUMNS, type BlossomContentSort } from '../../../../shared/blossom'
+import { BLOSSOM_CONTENT_SORT_COLUMNS, BLOSSOM_SERVER_TOO_OLD, type BlossomContentSort } from '../../../../shared/blossom'
 
 const SORT_LABELS: Record<BlossomContentSort, string> = { uploaded: 'date', size: 'size', type: 'type', sha256: 'hash' }
 /** Derived from the shared sort columns so this list can never drift from what the server accepts. */
@@ -248,6 +248,8 @@ const Explorer = ({ composeId, serverUrl }: { composeId: string; serverUrl: stri
   const content = useAdminContent(composeId, query, true)
   const total = content.data?.total ?? 0
   const pageCount = Math.max(Math.ceil(total / query.pageSize), 1)
+  // An out-of-date server is one state with one sentence, not two failed requests.
+  const tooOld = [summary.error, content.error].map(errorMessage).includes(BLOSSOM_SERVER_TOO_OLD)
 
   // Deleting the last file of the last page leaves the page out of range — step back onto the end.
   useEffect(() => {
@@ -326,43 +328,49 @@ const Explorer = ({ composeId, serverUrl }: { composeId: string; serverUrl: stri
         </Tooltip>
       </Toolbar>
 
-      <Group gap="lg" wrap="wrap" c="dimmed">
-        <Group gap={6}>
-          <IconDatabase size={14} />
-          <Text size="sm">{total} file{total === 1 ? '' : 's'}</Text>
-        </Group>
-        <Group gap={6}>
-          <IconServer size={14} />
-          {/* The file count comes from the listing; the size only from the summary. */}
-          <Text size="sm">{summary.data ? formatBytes(summary.data.totalSize) : '—'}</Text>
-        </Group>
-        <Text size="sm">
-          {summary.data ? `${summary.data.dailyUploads} today · ${summary.data.userCount} user${summary.data.userCount === 1 ? '' : 's'}` : '—'}
-        </Text>
-        {query.owner && (
-          <Badge size="sm" variant="light" ff="monospace" onClick={() => setQuery((q) => ({ ...q, owner: '', page: 1 }))} style={{ cursor: 'pointer' }} rightSection={<IconX size={10} />}>
-            owner {shortNpub(query.owner)}
-          </Badge>
-        )}
-      </Group>
+      {tooOld ? (
+        <Alert color="yellow" variant="light">{BLOSSOM_SERVER_TOO_OLD}</Alert>
+      ) : (
+        <>
+          <Group gap="lg" wrap="wrap" c="dimmed">
+            <Group gap={6}>
+              <IconDatabase size={14} />
+              <Text size="sm">{total} file{total === 1 ? '' : 's'}</Text>
+            </Group>
+            <Group gap={6}>
+              <IconServer size={14} />
+              {/* The file count comes from the listing; the size only from the summary. */}
+              <Text size="sm">{summary.data ? formatBytes(summary.data.totalSize) : '—'}</Text>
+            </Group>
+            <Text size="sm">
+              {summary.data ? `${summary.data.dailyUploads} today · ${summary.data.userCount} user${summary.data.userCount === 1 ? '' : 's'}` : '—'}
+            </Text>
+            {query.owner && (
+              <Badge size="sm" variant="light" ff="monospace" onClick={() => setQuery((q) => ({ ...q, owner: '', page: 1 }))} style={{ cursor: 'pointer' }} rightSection={<IconX size={10} />}>
+                owner {shortNpub(query.owner)}
+              </Badge>
+            )}
+          </Group>
 
-      {summary.error && (
-        <Alert color="red" variant="light">could not read this server's summary: {errorMessage(summary.error)}</Alert>
+          {summary.error && (
+            <Alert color="red" variant="light">could not read this server's summary: {errorMessage(summary.error)}</Alert>
+          )}
+
+          <FileTable
+            rows={rows}
+            loading={content.isLoading}
+            error={content.error}
+            embedded
+            emptyText={`no files${query.q || query.owner ? ' matching this filter' : ''}`}
+            myPubkey={myPubkey}
+            onRow={openRow}
+          />
+
+          <Group justify="flex-end">
+            <Pagination size="sm" total={pageCount} value={query.page} onChange={setPage} />
+          </Group>
+        </>
       )}
-
-      <FileTable
-        rows={rows}
-        loading={content.isLoading}
-        error={content.error}
-        embedded
-        emptyText={`no files${query.q || query.owner ? ' matching this filter' : ''}`}
-        myPubkey={myPubkey}
-        onRow={openRow}
-      />
-
-      <Group justify="flex-end">
-        <Pagination size="sm" total={pageCount} value={query.page} onChange={setPage} />
-      </Group>
 
       <BlobDrawer
         composeId={composeId}
