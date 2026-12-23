@@ -80,6 +80,8 @@ relaykit/
 - RelayKit Frontend: https://localhost:25173
 - RelayKit Backend: http://localhost:4000
 
+**Copy a prod service into dev:** `node scripts/sync-prod-to-dev.mjs --only blossom.example.com` recreates that service, by its exact hostname, with its prod compose, config and software. Data is left out unless you add `--with-data` (prod volumes run to tens of GB and the link is slow). `--dry-run` lists the services and their sizes first. The source is `DEPLOY_HOST` from `.env` and is only ever read.
+
 **Quick Start**
 
 Run these commands from the project directory (the folder containing `docker-compose.yml`):
