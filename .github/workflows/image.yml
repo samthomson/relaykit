@@ -204,9 +204,11 @@ jobs:
   merge-apps:
     needs: [apps, build-apps]
     runs-on: ubuntu-latest
-    # the unsigned releases of the apps just built are pushed to the `releases` branch for the publish page
+    # the unsigned releases of the apps just built are pushed to the `releases` branch for the publish page.
+    # Job-level permissions replace the workflow's, so the package write must be repeated here.
     permissions:
       contents: write
+      packages: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
