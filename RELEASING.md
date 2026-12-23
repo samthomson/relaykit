@@ -49,4 +49,5 @@ A version is a one-off. CI never rebuilds a version that exists, and the create 
 
 - [ ] The image exists: the CI run is green and the tag is on ghcr.
 - [ ] Release version = image tag = `package.json` version.
+- [ ] Every image in a Dockerfile or compose file carries a full version or a digest; CI refuses `latest`, `master`, `alpine`, `3.12-alpine` and the like (`node scripts/check-pinned-images.mjs`).
 - [ ] `changelog`, `notes` and `CHANGELOG.md` describe what is actually in it.

@@ -57,6 +57,10 @@ jobs:
             exit 1
           }
 
+      # same rule as publishing a preset: a version always means the same software
+      - name: Verify every image is pinned
+        run: node scripts/check-pinned-images.mjs
+
       - name: Extract image metadata
         id: meta
         uses: docker/metadata-action@v5
