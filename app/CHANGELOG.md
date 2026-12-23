@@ -1,9 +1,9 @@
 # changelog
 
-## 1.3.5 — 2026-12-23
-a blossom running an older server now says so in one line, on its card and in the explorer, instead of showing errors. toast text can be selected and copied.
+## 1.3.6 — 2026-12-23
+toast text can be selected and copied, and a blossom running an older server now says so on its card.
 
-## 1.3.5 — 2026-12-22
+## 1.3.5 — 2026-12-23
 a blossom running an older server now says so in one line, on its card and in the explorer, instead of showing errors. toast text can be selected and copied.
 
 ## 1.3.4 — 2026-12-21

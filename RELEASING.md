@@ -24,7 +24,7 @@ A version is a one-off. CI never rebuilds a version that exists, and the create 
 2. Bump `version` in `app/apps/<id>/package.json`. CI builds a version exactly once, so any code change after a version is built needs a new version.
 3. Commit, push to master, and wait for the "Build and Push RelayKit Image" run to go green. It publishes `ghcr.io/samthomson/relaykit-app-<id>:<version>`. A manual run on a branch builds app images too.
 4. Create page → "prefill from existing" → the app. The form loads the *previous* release, so there are three edits to make:
-   - `version`: the new version, the same number as in package.json. The form pre-fills the next patch; correct it if that is not the number you built.
+   - `version`: the new version, the same number as in package.json. The form leaves it empty; type the number you built.
    - the compose `image:` line: `ghcr.io/samthomson/relaykit-app-<id>:<version>`
    - `changelog`: what changed; it is shown in the update dialog
 
