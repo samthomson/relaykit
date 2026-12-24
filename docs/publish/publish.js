@@ -127,7 +127,10 @@ const renderRelease = (file, published, previous) => {
     diff.append(Object.assign(document.createElement(prefix === '+' ? 'ins' : prefix === '-' ? 'del' : 'span'), { className: prefix === '+' ? 'add' : prefix === '-' ? 'del' : '', textContent: `${prefix} ${lineText}\n` }))
   }
   card.querySelector('.release-event').textContent = JSON.stringify({ ...file.release, created_at: '<set when signed>' }, null, 2)
-  card.querySelector('.listing-event').textContent = JSON.stringify(file.listing, null, 2)
+  // the listing's `e` tag points at the release event, whose id only exists once it is signed; the preview
+  // shows the tag as it will be signed (id, then the relay hint)
+  const signedListing = { ...file.listing, tags: file.listing.tags.map((tag) => tag[0] === 'e' ? ['e', '<id of the release event, once signed>', relays[0]] : tag) }
+  card.querySelector('.listing-event').textContent = JSON.stringify(signedListing, null, 2)
   const button = card.querySelector('button')
   const status = card.querySelector('.actions .status')
   if (published) {
