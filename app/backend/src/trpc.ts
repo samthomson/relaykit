@@ -47,6 +47,7 @@ import { applyNsiteHostnameToEnv, finalizeNsiteRouterEnv, normalizeNpanelNip05Us
 import { createServerInsightsCollector, trimInsightPointsToWindow, type ServiceInsightsResponse } from '../../shared/insights'
 import { checkForUpdate, getNostrCatalog, getReleaseEventById, getReleasesFor, resetCatalogCache, resolveCatalogPreset, type PresetUpdate } from './presetNostr'
 import { fetchNip65Relays } from './nostr'
+import { applyDevGatewayNetwork } from './npanelDevNetwork'
 import { PRESET_APP_ENTRYPOINT_VAR, PRESET_ENV_KEYS, composeImageRefs, comparePresetVersions, parsePresetMetadata, parseReleaseEvent, resolvePreset, type PresetAppPayload, type PresetField, type PresetMetadata, type PresetUpdateDiff, type ResolvedPreset } from '../../shared/preset-events'
 import { EMBEDDED_APP_GRANTS, type EmbeddedAppGrant } from '../../shared/embeddedBridge'
 
@@ -208,7 +209,8 @@ const createAndDeployCompose = async (opts: {
   const environmentId = opts.environmentId ?? (await ensureProjectExists(opts.presetData.app ? 'apps' : 'services')).environmentId
   const envString = stringifyEnvVars(opts.envVars)
   const uniqueSuffix = Date.now()
-  const composeFile = opts.composeTemplate.replace(/\{\{DEPLOY_SUFFIX\}\}/g, String(uniqueSuffix))
+  const template = await applyDevGatewayNetwork(opts.composeTemplate, opts.envVars)
+  const composeFile = template.replace(/\{\{DEPLOY_SUFFIX\}\}/g, String(uniqueSuffix))
   const createCompose = await dokployFetch('/api/compose.create', {
     method: 'POST',
     body: JSON.stringify({
@@ -607,18 +609,21 @@ const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\
  * changes (image bumps, Caddy tweaks, etc.) without recreating the service. Preserves the existing
  * {{DEPLOY_SUFFIX}} (so named volumes/data are kept). Returns null if the suffix can't be recovered and
  * the compose uses volumes — in that case we skip the compose push to avoid orphaning data.
+ * The dev gateway patch is applied first, so what this returns is deployed as is and the update diff shows it.
  */
 const renderComposeTemplateForUpdate = async (
   template: string,
   oldComposeFile: string | undefined,
+  envVars: Record<string, string>,
 ): Promise<string | null> => {
+  const devTemplate = await applyDevGatewayNetwork(template, envVars)
   const marker = '{{DEPLOY_SUFFIX}}'
-  if (!template.includes(marker)) return template
+  if (!devTemplate.includes(marker)) return devTemplate
 
   // The marker also appears in a header comment (not attached to a name prefix), so scan every
   // "prefix_{{DEPLOY_SUFFIX}}" occurrence rather than assuming the first one is a real usage.
   let suffix: string | null = null
-  for (const [, prefix] of template.matchAll(/([A-Za-z0-9_]+_)\{\{DEPLOY_SUFFIX\}\}/g)) {
+  for (const [, prefix] of devTemplate.matchAll(/([A-Za-z0-9_]+_)\{\{DEPLOY_SUFFIX\}\}/g)) {
     const found = oldComposeFile?.match(new RegExp(escapeRegExp(prefix) + '(\\d+)'))
     if (found) {
       suffix = found[1]
@@ -626,7 +631,7 @@ const renderComposeTemplateForUpdate = async (
     }
   }
   if (!suffix) return null
-  return template.replace(/\{\{DEPLOY_SUFFIX\}\}/g, suffix)
+  return devTemplate.replace(/\{\{DEPLOY_SUFFIX\}\}/g, suffix)
 }
 
 // Disk usage is NOT part of the live insights poll: SizeRw only counts container writable layers
@@ -1502,7 +1507,7 @@ export const appRouter = router({
       // recreating the service. Skips when no release files exist (custom services: env-only update) or the
       // deploy suffix can't be recovered (avoids orphaning data volumes).
       const template = preset.files?.['docker-compose.yml']
-      const composeFile = template ? await renderComposeTemplateForUpdate(template, compose.composeFile) : null
+      const composeFile = template ? await renderComposeTemplateForUpdate(template, compose.composeFile, envVars) : null
       await dokployFetch('/api/compose.update', {
         method: 'POST',
         body: JSON.stringify({
@@ -1952,7 +1957,7 @@ export const appRouter = router({
       }
       // Render the template exactly as updatePreset will deploy it (same deploy suffix), so
       // the diff shows only real changes instead of {{DEPLOY_SUFFIX}} placeholder noise.
-      const rendered = await renderComposeTemplateForUpdate(info.payload.files['docker-compose.yml'], compose.composeFile)
+      const rendered = await renderComposeTemplateForUpdate(info.payload.files['docker-compose.yml'], compose.composeFile, envVars)
       return {
         current: typeof compose.composeFile === 'string' ? compose.composeFile : '',
         next: rendered ?? info.payload.files['docker-compose.yml'],
@@ -2011,7 +2016,7 @@ export const appRouter = router({
         newEnv[PRESET_ENV_KEYS.appEntrypoint] = envVars[PRESET_ENV_KEYS.appEntrypoint] || `app${port}`
       }
 
-      const composeFile = await renderComposeTemplateForUpdate(resolved.files['docker-compose.yml'], compose.composeFile)
+      const composeFile = await renderComposeTemplateForUpdate(resolved.files['docker-compose.yml'], compose.composeFile, newEnv)
       await dokployFetch('/api/compose.update', {
         method: 'POST',
         body: JSON.stringify({

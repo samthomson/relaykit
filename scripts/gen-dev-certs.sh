@@ -60,7 +60,10 @@ for f in "${DOMAINS[0]}"+*.pem; do
   [[ -f "$f" ]] || continue
   [[ "$f" == *-key.pem ]] && mv "$f" key.pem || mv "$f" cert.pem
 done
-echo "Certificates written to $OUT_DIR (cert.pem, key.pem)"
+# The mkcert root that signed them, for containers that must trust the dev cert (the npanel gateway in
+# dev: app/backend/src/npanelDevNetwork.ts)
+cp "$(mkcert -CAROOT)/rootCA.pem" rootCA.pem
+echo "Certificates written to $OUT_DIR (cert.pem, key.pem, rootCA.pem)"
 
 # The dev traefik mounts this dir over dokploy's certificate dir, so installed apps answer on
 # https://localhost:<port> with this cert as traefik's default (docker-compose.yml).
