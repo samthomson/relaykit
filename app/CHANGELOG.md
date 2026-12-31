@@ -1,5 +1,8 @@
 # changelog
 
+## 1.4.0 — 2026-12-31
+a maintenance release: nothing changes on your server. an npanel site can now be developed against relays and blossom servers running on your own machine.
+
 ## 1.3.7 — 2026-12-23
 updates read the same everywhere now: the badge shows the version you would get, and you see the changelog before anything is applied.
 
